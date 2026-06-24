@@ -1,0 +1,12 @@
+ignore
+pycache
+__pycache__
+Lib
+setup.sh
+pyvenv.cfg
+Dockerfile
+venv
+Demo
+GDP
+*.mp4
+test_backend_api.db

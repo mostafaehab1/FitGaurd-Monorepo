@@ -1,0 +1,48 @@
+# ─────────────────────────────────────────────────────────────
+# Secrets — never commit real env files (templates are kept)
+# ─────────────────────────────────────────────────────────────
+.env
+*.env
+!.env.example
+!*.env.example
+
+# ── Node (backend) ───────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-error.log*
+dist/
+
+# ── Flutter / Dart (frontend) ────────────────────────────────
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+.gradle/
+**/android/.gradle/
+**/android/local.properties
+**/ios/Flutter/ephemeral/
+**/ios/Pods/
+**/macos/Flutter/ephemeral/
+**/windows/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+*.iml
+
+# ── Python (ai-plan-service) ─────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+.mypy_cache/
+
+# ── Media / runtime artifacts ────────────────────────────────
+*.flv
+*.mp4
+uploads/
+
+# ── OS / editor ──────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

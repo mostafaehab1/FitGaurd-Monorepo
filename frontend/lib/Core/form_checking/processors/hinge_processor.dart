@@ -19,6 +19,9 @@ class HingeProcessor extends FormEngine {
 
   // Mistake tracking
   Map<String, int> mistakeCounts = {};
+  final Map<String, int> _violationFrames = {'back_rounding': 0};
+  final Set<String> _repMistakes = {};
+  static const int _minimumViolationFrames = 3;
   final int intentBuffer = 15;
 
   HingeProcessor({required super.thresholds}) {
@@ -61,15 +64,27 @@ class HingeProcessor extends FormEngine {
   @override
   void checkForm() {
     final maxTorsoLean = thresholds.getDouble('max_torso_lean');
-
+    var hasRounding = false;
     for (final side in activeLimbs) {
       final lean = torsoLean[side];
       if (lean != null && lean > maxTorsoLean) {
-        displayText[0] = true;
-        incorrectPosture = true;
-        mistakeCounts['back_rounding'] =
-            (mistakeCounts['back_rounding'] ?? 0) + 1;
+        hasRounding = true;
+        break;
       }
+    }
+    _updateViolation('back_rounding', hasRounding, displayKey: 0);
+  }
+
+  void _updateViolation(String key, bool active, {required int displayKey}) {
+    displayText[displayKey] = active;
+    if (!active) {
+      _violationFrames[key] = 0;
+      return;
+    }
+    _violationFrames[key] = (_violationFrames[key] ?? 0) + 1;
+    if (_violationFrames[key]! >= _minimumViolationFrames) {
+      incorrectPosture = true;
+      _repMistakes.add(key);
     }
   }
 
@@ -140,14 +155,22 @@ class HingeProcessor extends FormEngine {
     if (registeredGoodRep) {
       final side = activeLimbs[0];
       reps = subReps[side]!;
+      _repMistakes.clear();
     }
 
     if (registeredErrorRep) {
       improperReps += 1;
+      for (final mistake in _repMistakes) {
+        mistakeCounts[mistake] = (mistakeCounts[mistake] ?? 0) + 1;
+      }
+      _repMistakes.clear();
     }
 
     if (limbStates.values.every((s) => s == 's1')) {
       incorrectPosture = false;
+      for (final key in _violationFrames.keys) {
+        _violationFrames[key] = 0;
+      }
     }
   }
 

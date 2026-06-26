@@ -20,6 +20,9 @@ class LungeProcessor extends FormEngine {
 
   // Mistake tracking
   Map<String, int> mistakeCounts = {};
+  final Map<String, int> _violationFrames = {'front_knee_lean': 0};
+  final Set<String> _repMistakes = {};
+  static const int _minimumViolationFrames = 3;
   final int intentBuffer = 15;
 
   LungeProcessor({required super.thresholds}) {
@@ -65,18 +68,30 @@ class LungeProcessor extends FormEngine {
   @override
   void checkForm() {
     final leanThresh = thresholds.getDouble('lean_thresh');
-
+    var hasLean = false;
     for (final side in activeLimbs) {
       final lean = leans[side];
       if (lean != null) {
         final leanDev = 180 - lean;
         if (leanDev > leanThresh) {
-          displayText[0] = true;
-          incorrectPosture = true;
-          mistakeCounts['front_knee_lean'] =
-              (mistakeCounts['front_knee_lean'] ?? 0) + 1;
+          hasLean = true;
+          break;
         }
       }
+    }
+    _updateViolation('front_knee_lean', hasLean, displayKey: 0);
+  }
+
+  void _updateViolation(String key, bool active, {required int displayKey}) {
+    displayText[displayKey] = active;
+    if (!active) {
+      _violationFrames[key] = 0;
+      return;
+    }
+    _violationFrames[key] = (_violationFrames[key] ?? 0) + 1;
+    if (_violationFrames[key]! >= _minimumViolationFrames) {
+      incorrectPosture = true;
+      _repMistakes.add(key);
     }
   }
 
@@ -154,14 +169,22 @@ class LungeProcessor extends FormEngine {
     if (registeredGoodRep) {
       final side = activeLimbs[0];
       reps = subReps[side]!;
+      _repMistakes.clear();
     }
 
     if (registeredErrorRep) {
       improperReps += 1;
+      for (final mistake in _repMistakes) {
+        mistakeCounts[mistake] = (mistakeCounts[mistake] ?? 0) + 1;
+      }
+      _repMistakes.clear();
     }
 
     if (limbStates.values.every((s) => s == 's1')) {
       incorrectPosture = false;
+      for (final key in _violationFrames.keys) {
+        _violationFrames[key] = 0;
+      }
     }
   }
 

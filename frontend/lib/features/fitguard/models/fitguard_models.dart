@@ -301,15 +301,25 @@ class MistakeCount {
 
 class RiskProfileData {
   final bool insufficientData;
-  final List<RiskAlert> regions;
+  final int minSessions;
+  final int sessionsConsidered;
+  final List<RegionRisk> regions;
+  final List<ExerciseRisk> exercises;
+  final List<MistakeRisk> mistakeCategories;
   final double overallScore;
   final String overallBand;
+  final String overallTrend;
 
   const RiskProfileData({
     required this.insufficientData,
+    required this.minSessions,
+    required this.sessionsConsidered,
     required this.regions,
+    this.exercises = const [],
+    this.mistakeCategories = const [],
     required this.overallScore,
     required this.overallBand,
+    required this.overallTrend,
   });
 
   factory RiskProfileData.fromJson(Map<String, dynamic> json) {
@@ -318,18 +328,86 @@ class RiskProfileData {
     final overall = _asMap(risk['overall']);
     return RiskProfileData(
       insufficientData: insufficient,
+      minSessions: _int(json['minSessions']),
+      sessionsConsidered: _int(
+        json['sessionsConsidered'] ?? risk['sessionsConsidered'],
+      ),
       regions: _mapList(risk['byBodyRegion'])
-          .map((e) => RiskAlert.fromJson(e))
+          .map((e) => RegionRisk.fromJson(e))
           .toList(),
       overallScore: _double(overall['score']),
       overallBand: _str(overall['band']),
+      overallTrend: _str(overall['trend']),
+      exercises: _mapList(risk['byExercise'])
+          .map((e) => ExerciseRisk.fromJson(e))
+          .toList(),
+      mistakeCategories: _mapList(risk['byMistakeCategory'])
+          .map((e) => MistakeRisk.fromJson(e))
+          .toList(),
     );
   }
 }
 
+class ExerciseRisk {
+  final String trackedKey;
+  final int recentMistakeCount;
+  final String regionBand;
+
+  const ExerciseRisk({
+    required this.trackedKey,
+    required this.recentMistakeCount,
+    required this.regionBand,
+  });
+
+  factory ExerciseRisk.fromJson(Map<String, dynamic> json) => ExerciseRisk(
+        trackedKey: _str(json['trackedKey']),
+        recentMistakeCount: _int(json['recentMistakeCount']),
+        regionBand: _str(json['regionBand']),
+      );
+}
+
+class MistakeRisk {
+  final String categoryKey;
+  final int recentCount;
+  final String regionBand;
+
+  const MistakeRisk({
+    required this.categoryKey,
+    required this.recentCount,
+    required this.regionBand,
+  });
+
+  factory MistakeRisk.fromJson(Map<String, dynamic> json) => MistakeRisk(
+        categoryKey: _str(json['categoryKey']),
+        recentCount: _int(json['recentCount']),
+        regionBand: _str(json['regionBand']),
+      );
+}
+
+class RegionRisk {
+  final String region;
+  final String band;
+  final String trend;
+  final double score;
+
+  const RegionRisk({
+    required this.region,
+    required this.band,
+    required this.trend,
+    required this.score,
+  });
+
+  factory RegionRisk.fromJson(Map<String, dynamic> json) => RegionRisk(
+        region: _str(json['region']),
+        band: _str(json['band']),
+        trend: _str(json['trend']),
+        score: _double(json['score']),
+      );
+}
+
 class RiskAlert {
   final String region;
-  final String band; // 'low' | 'moderate' | 'elevated' | 'high'
+  final String band;
   final String cue;
   final double score;
 

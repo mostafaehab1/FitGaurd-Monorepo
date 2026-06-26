@@ -15,6 +15,8 @@ class HoldProcessor extends FormEngine {
 
   // Mistake tracking
   Map<String, int> mistakeCounts = {};
+  int _deviationFrames = 0;
+  static const int _minimumDeviationFrames = 5;
 
   HoldProcessor({required super.thresholds}) {
     displayText = {0: false};
@@ -50,17 +52,27 @@ class HoldProcessor extends FormEngine {
     final targetAngle = thresholds.getDouble('target_angle');
     final tolerance = thresholds.getDouble('tolerance');
 
+    var hasDeviation = false;
     for (final side in activeLimbs) {
       final angle = bodyAngles[side];
       if (angle != null) {
         final deviation = (angle - targetAngle).abs();
         if (deviation > tolerance) {
-          displayText[0] = true;
-          incorrectPosture = true;
-          mistakeCounts['body_line_deviation'] =
-              (mistakeCounts['body_line_deviation'] ?? 0) + 1;
+          hasDeviation = true;
+          break;
         }
       }
+    }
+
+    displayText[0] = hasDeviation;
+    if (hasDeviation) {
+      _deviationFrames++;
+      if (_deviationFrames >= _minimumDeviationFrames) {
+        incorrectPosture = true;
+      }
+    } else {
+      _deviationFrames = 0;
+      incorrectPosture = false;
     }
   }
 

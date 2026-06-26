@@ -20,6 +20,9 @@ class PressProcessor extends FormEngine {
 
   // Mistake tracking
   Map<String, int> mistakeCounts = {};
+  final Map<String, int> _violationFrames = {'hip_sag': 0};
+  final Set<String> _repMistakes = {};
+  static const int _minimumViolationFrames = 3;
   final int intentBuffer = 15;
 
   PressProcessor({required super.thresholds}) {
@@ -64,28 +67,39 @@ class PressProcessor extends FormEngine {
   @override
   void checkForm() {
     if (isMachineMode) {
-      // Machine mode: only check for incomplete press
       final startAngle = thresholds.getDouble('start_angle');
       for (final side in activeLimbs) {
         final angle = angles[side];
         if (angle != null && angle < startAngle) {
           displayText[1] = true;
           incorrectPosture = true;
-          mistakeCounts['incomplete_press'] =
-              (mistakeCounts['incomplete_press'] ?? 0) + 1;
+          _repMistakes.add('incomplete_press');
         }
       }
     } else {
-      // Free-form (pushup): check for hip sag
       final hipSagThresh = thresholds.getDouble('error_hip_sag');
+      var hasSag = false;
       for (final side in activeLimbs) {
         final bodyLine = bodyLines[side];
         if (bodyLine != null && bodyLine < hipSagThresh) {
-          displayText[0] = true;
-          incorrectPosture = true;
-          mistakeCounts['hip_sag'] = (mistakeCounts['hip_sag'] ?? 0) + 1;
+          hasSag = true;
+          break;
         }
       }
+      _updateViolation('hip_sag', hasSag, displayKey: 0);
+    }
+  }
+
+  void _updateViolation(String key, bool active, {required int displayKey}) {
+    displayText[displayKey] = active;
+    if (!active) {
+      _violationFrames[key] = 0;
+      return;
+    }
+    _violationFrames[key] = (_violationFrames[key] ?? 0) + 1;
+    if (_violationFrames[key]! >= _minimumViolationFrames) {
+      incorrectPosture = true;
+      _repMistakes.add(key);
     }
   }
 
@@ -156,32 +170,54 @@ class PressProcessor extends FormEngine {
     if (registeredGoodRep) {
       final side = activeLimbs[0];
       reps = subReps[side]!;
+      _repMistakes.clear();
     }
 
     if (registeredErrorRep) {
       improperReps += 1;
+      for (final mistake in _repMistakes) {
+        mistakeCounts[mistake] = (mistakeCounts[mistake] ?? 0) + 1;
+      }
+      _repMistakes.clear();
     }
 
     if (limbStates.values.every((s) => s == 's1')) {
       incorrectPosture = false;
+      for (final key in _violationFrames.keys) {
+        _violationFrames[key] = 0;
+      }
     }
   }
 
   // ========== Private Methods ==========
 
   List<String> _getActiveLimbs(Pose pose) {
-    const visThresh = 0.65;
+    const visThresh = 0.55;
 
+    final leftShoulder = pose[Pose.LEFT_SHOULDER];
     final leftElbow = pose[Pose.LEFT_ELBOW];
+    final leftWrist = pose[Pose.LEFT_WRIST];
+    final rightShoulder = pose[Pose.RIGHT_SHOULDER];
     final rightElbow = pose[Pose.RIGHT_ELBOW];
-
-    if (leftElbow == null || rightElbow == null) {
-      return [];
-    }
+    final rightWrist = pose[Pose.RIGHT_WRIST];
 
     final active = <String>[];
-    if (leftElbow.visibility > visThresh) active.add('left');
-    if (rightElbow.visibility > visThresh) active.add('right');
+    if (leftShoulder != null && leftElbow != null && leftWrist != null) {
+      final vis =
+          (leftShoulder.visibility +
+              leftElbow.visibility +
+              leftWrist.visibility) /
+          3;
+      if (vis > visThresh) active.add('left');
+    }
+    if (rightShoulder != null && rightElbow != null && rightWrist != null) {
+      final vis =
+          (rightShoulder.visibility +
+              rightElbow.visibility +
+              rightWrist.visibility) /
+          3;
+      if (vis > visThresh) active.add('right');
+    }
 
     return active;
   }

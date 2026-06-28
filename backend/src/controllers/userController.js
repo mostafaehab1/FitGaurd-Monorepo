@@ -127,6 +127,61 @@ export async function updateProfile(req, res, next) {
   }
 }
 
+const BLOOD_FIELDS = [
+  "hemoglobin", "ferritin", "vitaminD", "vitaminB12", "fastingGlucose",
+  "totalCholesterol", "ldl", "hdl", "calcium", "magnesium",
+];
+
+// GET /users/me/blood-work
+export async function getBloodWork(req, res, next) {
+  try {
+    assertAuth(req);
+    const user = await User.findById(req.auth.userId).select("bloodWork");
+    res.json({ bloodWork: user?.bloodWork ?? {} });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// PUT /users/me/blood-work — save lab results + auto-regenerate nutrition plan
+export async function updateBloodWork(req, res, next) {
+  try {
+    assertAuth(req);
+    const body = req.body ?? {};
+    const user = await User.findById(req.auth.userId);
+    if (!user) throw new AppError("User not found", { statusCode: 404, code: "NOT_FOUND" });
+
+    const updates = {};
+    for (const key of BLOOD_FIELDS) {
+      if (body[key] !== undefined) {
+        const val = body[key] === null || body[key] === "" ? null : Number(body[key]);
+        if (val !== null && !Number.isFinite(val)) {
+          throw new AppError(`${key} must be a number`, { code: "VALIDATION_ERROR" });
+        }
+        updates[key] = val;
+      }
+    }
+    if (body.testedAt !== undefined) {
+      updates.testedAt = body.testedAt ? new Date(body.testedAt) : null;
+    }
+
+    user.bloodWork = { ...(user.bloodWork ?? {}), ...updates };
+    await user.save();
+
+    // Auto-regenerate the nutrition plan with the new blood data
+    let plan = null;
+    try {
+      plan = await generateAndActivateAiPlan(user._id);
+    } catch (_) {
+      // Plan regeneration is best-effort — don't fail the blood work save
+    }
+
+    res.json({ bloodWork: user.bloodWork, planRegenerated: plan != null });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // Manual fallback path: regenerate the AI plan (normally auto-generated at onboarding).
 export async function generateAiPlan(req, res, next) {
   try {

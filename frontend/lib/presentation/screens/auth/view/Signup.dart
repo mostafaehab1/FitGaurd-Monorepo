@@ -163,11 +163,19 @@ class _SignupScreenDarkState extends State<SignupScreenDark> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text(
-                'Already have an account?',
-                style: TextStyle(color: AppColors.textSecondary),
+              const Flexible(
+                child: Text(
+                  'Already have an account?',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
               ),
               TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: _loading ? null : () => Navigator.pop(context),
                 child: const Text('Sign in'),
               ),

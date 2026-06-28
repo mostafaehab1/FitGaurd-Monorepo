@@ -56,6 +56,23 @@ class FitGuardRepository {
       ? PlanAssignment.fromJson(Map<String, dynamic>.from(plan))
       : null;
 
+  // ---- blood work ------------------------------------------------------------
+  Future<Map<String, dynamic>> getBloodWork() async {
+    final data = _map(await _api.get(ApiEndpoints.bloodWork));
+    final bw = data['bloodWork'];
+    return bw is Map ? Map<String, dynamic>.from(bw) : <String, dynamic>{};
+  }
+
+  Future<bool> updateBloodWork(Map<String, dynamic> values) async {
+    final data = _map(await _api.put(ApiEndpoints.bloodWork, values));
+    final regenerated = data['planRegenerated'] == true;
+    if (regenerated) {
+      _plan = null;
+      _planLoaded = false;
+    }
+    return regenerated;
+  }
+
   // ---- exercise catalog & CV config -----------------------------------------
   Future<List<ExerciseCatalogItem>> getExercises({String? type}) async {
     final all = _exercises ??= await _fetchExercises();

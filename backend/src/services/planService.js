@@ -144,6 +144,44 @@ export async function generateAndActivateAiPlan(userId) {
       muscleGroups: e.muscleGroups,
     }));
 
+  // The hosted AI service doesn't have a bloodWork field in its schema — it
+  // silently drops unknown keys. So we translate the lab results into plain
+  // language and inject them into healthConditions, which the LLM reads as
+  // free-text context and naturally adjusts meal selection.
+  const bw = user.bloodWork ?? {};
+  const bwRaw = bw.toJSON ? bw.toJSON() : bw;
+  const findings = [];
+  const g = p.gender;
+  if (bwRaw.hemoglobin != null && ((g === "Male" && bwRaw.hemoglobin < 13.5) || (g === "Female" && bwRaw.hemoglobin < 12)))
+    findings.push(`Low hemoglobin (${bwRaw.hemoglobin} g/dL) — needs iron-rich foods and vitamin C for absorption`);
+  if (bwRaw.ferritin != null && bwRaw.ferritin < 20)
+    findings.push(`Low ferritin (${bwRaw.ferritin} ng/mL) — depleted iron stores, prioritize red meat, organ meats, legumes`);
+  if (bwRaw.vitaminD != null && bwRaw.vitaminD < 30)
+    findings.push(`Low vitamin D (${bwRaw.vitaminD} ng/mL) — include fatty fish, egg yolks, fortified dairy`);
+  if (bwRaw.vitaminB12 != null && bwRaw.vitaminB12 < 200)
+    findings.push(`Low B12 (${bwRaw.vitaminB12} pg/mL) — increase meat, fish, dairy`);
+  if (bwRaw.fastingGlucose != null && bwRaw.fastingGlucose > 100)
+    findings.push(`Elevated fasting glucose (${bwRaw.fastingGlucose} mg/dL) — use low-GI carbs, reduce simple sugars`);
+  if (bwRaw.totalCholesterol != null && bwRaw.totalCholesterol > 200)
+    findings.push(`Borderline cholesterol (${bwRaw.totalCholesterol} mg/dL)`);
+  if (bwRaw.ldl != null && bwRaw.ldl > 130)
+    findings.push(`High LDL (${bwRaw.ldl} mg/dL) — reduce saturated fat, increase omega-3 sources`);
+  if (bwRaw.hdl != null && ((g === "Male" && bwRaw.hdl < 40) || (g === "Female" && bwRaw.hdl < 50)))
+    findings.push(`Low HDL (${bwRaw.hdl} mg/dL) — add nuts, olive oil, avocado, fatty fish`);
+  if (bwRaw.calcium != null && bwRaw.calcium < 8.5)
+    findings.push(`Low calcium (${bwRaw.calcium} mg/dL) — increase dairy, leafy greens, fortified foods`);
+  if (bwRaw.magnesium != null && bwRaw.magnesium < 1.7)
+    findings.push(`Low magnesium (${bwRaw.magnesium} mg/dL) — add nuts, seeds, dark chocolate, whole grains`);
+
+  // The hosted AI reads `allergies` and `foodDislikes` as free-text that the
+  // LLM sees in its prompt. We append blood-work findings there so the LLM
+  // naturally adjusts meal selection without needing a schema change.
+  const baseAllergies = String(p.allergies ?? "").trim();
+  const bloodContext = findings.length > 0
+    ? `IMPORTANT blood work findings — adjust meals accordingly: ${findings.join("; ")}.`
+    : "";
+  const allergiesWithBlood = [baseAllergies, bloodContext].filter(Boolean).join(". ") || "None";
+
   const profilePayload = {
     age: p.age,
     gender: p.gender,
@@ -154,7 +192,7 @@ export async function generateAndActivateAiPlan(userId) {
     activityLevel: p.activityLevel,
     mealsPerDay: p.mealsPerDay,
     dietaryPreference: p.dietaryPreference,
-    allergies: p.allergies,
+    allergies: allergiesWithBlood,
     foodDislikes: p.foodDislikes,
     limitations: p.limitations ?? [],
     daysPerWeek: p.daysPerWeek,

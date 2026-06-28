@@ -13,6 +13,7 @@ class ApiEndpoints {
   static const String profile = 'users/me/profile';
   static const String onboarding = 'users/me/onboarding';
   static const String aiPlan = 'users/me/ai-plan';
+  static const String bloodWork = 'users/me/blood-work';
   static const String myPlan = 'plans/me';
   static const String exercises = 'exercises';
   static const String cvConfig = 'exercises/cv-config';
@@ -31,6 +32,7 @@ class ApiEndpoints {
   static const String myCoachSubscribers = 'coaches/me/subscribers';
   static const String myCoachTransformations = 'coaches/me/transformations';
   static const String adminDashboard = 'admin/dashboard';
+  static const String adminAtRiskUsers = 'admin/at-risk-users';
   static const String adminUsers = 'admin/users';
   static const String adminCoachApplications = 'admin/coach-applications';
   static const String adminMistakes = 'admin/mistake-categories';

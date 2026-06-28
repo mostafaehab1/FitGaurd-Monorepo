@@ -1,8 +1,10 @@
 import { Exercise } from "../models/Exercise.js";
 import { WorkoutSession } from "../models/WorkoutSession.js";
+import { User } from "../models/User.js";
 import { AppError } from "../middlewares/errorHandler.js";
 import { recomputeUserRisk } from "../services/riskEngine.js";
 import { notify } from "../services/notificationService.js";
+import { bandIndex } from "../config/riskConfig.js";
 
 // Resolves an effort's exercise by trackedKey (preferred) or exerciseId.
 async function resolveExercise(effort) {
@@ -120,6 +122,18 @@ export async function submitSession(req, res, next) {
           body: `Your ${riskAlert.region.toLowerCase()} risk is now ${riskAlert.band}. ${riskAlert.cue}`,
           metadata: riskAlert,
         });
+        if (bandIndex(riskAlert.band) >= bandIndex("high")) {
+          const user = await User.findById(req.auth.userId).select("email profile.name").lean();
+          const userName = user?.profile?.name || user?.email || "A user";
+          const admins = await User.find({ role: "admin" }).select("_id").lean();
+          for (const admin of admins) {
+            await notify(admin._id, "admin_risk_alert", {
+              title: `High injury risk: ${userName}`,
+              body: `${userName}'s ${riskAlert.region.toLowerCase()} risk reached ${riskAlert.band} (${riskAlert.score}%). ${riskAlert.cue}`,
+              metadata: { ...riskAlert, userId: req.auth.userId, userName },
+            });
+          }
+        }
       }
     }
 

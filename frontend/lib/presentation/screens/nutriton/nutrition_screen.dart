@@ -2,6 +2,7 @@ import 'package:fit_guard_app/Core/constants/app_colors.dart';
 import 'package:fit_guard_app/features/fitguard/data/fitguard_repository.dart';
 import 'package:fit_guard_app/features/fitguard/models/fitguard_models.dart';
 import 'package:fit_guard_app/features/profile/profile_repository.dart';
+import 'package:fit_guard_app/presentation/screens/nutriton/blood_work_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:fit_guard_app/shared/loading_states.dart';
 
@@ -171,6 +172,8 @@ class _NutritionScreenState extends State<NutritionScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              _BloodWorkCard(onUpdated: _refresh),
               const SizedBox(height: 16),
               if (meals.isEmpty)
                 const Text('No meals in the active plan.')
@@ -295,4 +298,81 @@ class _NutritionScreenState extends State<NutritionScreen> {
       .where((part) => part.isNotEmpty)
       .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
       .join(' ');
+}
+
+class _BloodWorkCard extends StatelessWidget {
+  final VoidCallback onUpdated;
+  const _BloodWorkCard({required this.onUpdated});
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: () async {
+      final result = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => const BloodWorkScreen()),
+      );
+      if (result == true) onUpdated();
+    },
+    borderRadius: BorderRadius.circular(12),
+    child: Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            AppColors.primary.withValues(alpha: 0.08),
+            AppColors.primary.withValues(alpha: 0.03),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.biotech_outlined,
+              color: AppColors.primary,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Personalize with blood work',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Upload your lab results for a nutrition plan '
+                  'tailored to your body.',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.chevron_right,
+            color: AppColors.textTertiary,
+          ),
+        ],
+      ),
+    ),
+  );
 }

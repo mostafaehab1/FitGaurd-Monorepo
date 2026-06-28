@@ -4,6 +4,7 @@ import { Subscription } from "../models/Subscription.js";
 import { Exercise } from "../models/Exercise.js";
 import { WorkoutSession } from "../models/WorkoutSession.js";
 import { MistakeCategory } from "../models/MistakeCategory.js";
+import { InjuryRiskProfile } from "../models/InjuryRiskProfile.js";
 import { AppError } from "../middlewares/errorHandler.js";
 
 function toPublicUser(user) {
@@ -19,7 +20,7 @@ function toPublicUser(user) {
 
 export async function getDashboard(req, res, next) {
   try {
-    const [users, coaches, activeSubscriptions, pendingCoachApplications, exercises, sessions] =
+    const [users, coaches, activeSubscriptions, pendingCoachApplications, exercises, sessions, usersAtRisk] =
       await Promise.all([
         User.countDocuments({}),
         User.countDocuments({ role: "coach" }),
@@ -27,6 +28,9 @@ export async function getDashboard(req, res, next) {
         CoachApplication.countDocuments({ status: "pending" }),
         Exercise.countDocuments({ isActive: true }),
         WorkoutSession.countDocuments({}),
+        InjuryRiskProfile.countDocuments({
+          "overall.band": { $in: ["elevated", "high"] },
+        }),
       ]);
 
     res.json({
@@ -37,8 +41,64 @@ export async function getDashboard(req, res, next) {
         pendingCoachApplications,
         activeExercises: exercises,
         loggedSessions: sessions,
+        usersAtRisk,
       },
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// GET /admin/at-risk-users — users with elevated or high injury risk.
+export async function getAtRiskUsers(req, res, next) {
+  try {
+    const band = req.query.band ?? "elevated";
+    const validBands = ["moderate", "elevated", "high"];
+    if (!validBands.includes(band)) {
+      throw new AppError(`band must be one of: ${validBands.join(", ")}`, {
+        code: "VALIDATION_ERROR",
+      });
+    }
+    const bandThreshold = { moderate: 1, elevated: 2, high: 3 };
+    const matchBands = validBands.filter(
+      (b) => bandThreshold[b] >= bandThreshold[band]
+    );
+
+    const profiles = await InjuryRiskProfile.find({
+      "overall.band": { $in: matchBands },
+    })
+      .sort({ "overall.score": -1 })
+      .limit(50)
+      .lean();
+
+    const userIds = profiles.map((p) => p.userId);
+    const users = await User.find({ _id: { $in: userIds } })
+      .select("email profile.name")
+      .lean();
+    const userMap = new Map(users.map((u) => [String(u._id), u]));
+
+    const result = profiles.map((p) => {
+      const user = userMap.get(String(p.userId));
+      const hotRegions = (p.byBodyRegion || [])
+        .filter((r) => r.band === "elevated" || r.band === "high")
+        .map((r) => ({
+          region: r.region,
+          score: r.score,
+          band: r.band,
+          trend: r.trend,
+        }));
+      return {
+        userId: p.userId,
+        email: user?.email ?? "unknown",
+        name: user?.profile?.name ?? "",
+        overall: p.overall,
+        hotRegions,
+        sessionsConsidered: p.sessionsConsidered,
+        updatedAt: p.updatedAt,
+      };
+    });
+
+    res.json({ atRiskUsers: result, total: result.length });
   } catch (err) {
     next(err);
   }

@@ -148,11 +148,19 @@ class _LoginScreenDarkState extends State<LoginScreenDark> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text(
-                'New to FitGuard?',
-                style: TextStyle(color: AppColors.textSecondary),
+              const Flexible(
+                child: Text(
+                  'New to FitGuard?',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
               ),
               TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: _loading
                     ? null
                     : () => Navigator.push(

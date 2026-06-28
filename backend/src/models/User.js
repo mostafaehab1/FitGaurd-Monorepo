@@ -53,6 +53,23 @@ const ProfileSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const bloodWorkSchema = new mongoose.Schema(
+  {
+    hemoglobin: { type: Number, default: null },       // g/dL  (normal M:13.5-17.5, F:12-16)
+    ferritin: { type: Number, default: null },          // ng/mL (normal M:20-500, F:20-200)
+    vitaminD: { type: Number, default: null },          // ng/mL (normal 30-100)
+    vitaminB12: { type: Number, default: null },        // pg/mL (normal 200-900)
+    fastingGlucose: { type: Number, default: null },    // mg/dL (normal 70-100)
+    totalCholesterol: { type: Number, default: null },  // mg/dL (desirable <200)
+    ldl: { type: Number, default: null },               // mg/dL (optimal <100)
+    hdl: { type: Number, default: null },               // mg/dL (desirable >40 M, >50 F)
+    calcium: { type: Number, default: null },           // mg/dL (normal 8.5-10.5)
+    magnesium: { type: Number, default: null },         // mg/dL (normal 1.7-2.2)
+    testedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     email: {
@@ -65,6 +82,7 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ROLES, default: "user" },
     profile: { type: ProfileSchema, default: () => ({}) },
+    bloodWork: { type: bloodWorkSchema, default: () => ({}) },
 
     onboardingCompletedAt: { type: Date, default: null },
     disclaimerAcceptedAt: { type: Date, default: null },

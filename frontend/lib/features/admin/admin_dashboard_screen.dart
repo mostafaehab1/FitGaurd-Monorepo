@@ -113,53 +113,175 @@ class _OverviewTab extends StatefulWidget {
 class _OverviewTabState extends State<_OverviewTab> {
   late Future<Map<String, dynamic>> _future = AdminRepository.instance
       .getDashboard();
+  late Future<List<Map<String, dynamic>>> _atRisk = AdminRepository.instance
+      .getAtRiskUsers();
+
+  Future<void> _refreshAll() async {
+    final d = AdminRepository.instance.getDashboard();
+    final r = AdminRepository.instance.getAtRiskUsers();
+    setState(() {
+      _future = d;
+      _atRisk = r;
+    });
+    await Future.wait([d, r]);
+  }
 
   @override
-  Widget build(BuildContext context) => _AsyncView<Map<String, dynamic>>(
-    future: _future,
-    onRetry: () =>
-        setState(() => _future = AdminRepository.instance.getDashboard()),
-    builder: (data) {
-      final metrics = _flatMetrics(data);
-      return RefreshIndicator(
-        onRefresh: () async {
-          final next = AdminRepository.instance.getDashboard();
-          setState(() => _future = next);
-          await next;
-        },
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            const SectionHeader(
-              title: 'FitGuard operations',
-              subtitle: 'Live metrics returned by the administration API.',
-            ),
-            const SizedBox(height: 12),
-            if (metrics.isEmpty)
-              const AppCard(child: Text('No dashboard metrics were returned.'))
-            else
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  childAspectRatio: 1.25,
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
-                ),
-                itemCount: metrics.length,
-                itemBuilder: (_, index) => StatCard(
-                  label: _label(metrics[index].key),
-                  value: metrics[index].value.toString(),
-                  icon: _metricIcon(metrics[index].key),
-                  color: _metricColor(index),
-                ),
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: _refreshAll,
+    child: ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        const SectionHeader(
+          title: 'FitGuard operations',
+          subtitle: 'Live metrics returned by the administration API.',
+        ),
+        const SizedBox(height: 12),
+        _AsyncView<Map<String, dynamic>>(
+          future: _future,
+          onRetry: _refreshAll,
+          builder: (data) {
+            final metrics = _flatMetrics(data);
+            if (metrics.isEmpty) {
+              return const AppCard(
+                child: Text('No dashboard metrics were returned.'),
+              );
+            }
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                childAspectRatio: 1.25,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
               ),
+              itemCount: metrics.length,
+              itemBuilder: (_, index) => StatCard(
+                label: _label(metrics[index].key),
+                value: metrics[index].value.toString(),
+                icon: _metricIcon(metrics[index].key),
+                color: _metricColor(index),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 20),
+        const SectionHeader(
+          title: 'Injury risk alerts',
+          subtitle: 'Users with elevated or high cumulative injury risk.',
+        ),
+        const SizedBox(height: 10),
+        _AsyncView<List<Map<String, dynamic>>>(
+          future: _atRisk,
+          onRetry: _refreshAll,
+          builder: (users) {
+            if (users.isEmpty) {
+              return const AppCard(
+                child: Row(
+                  children: [
+                    Icon(Icons.check_circle_outline, color: AppColors.success),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text('No users currently at elevated risk.'),
+                    ),
+                  ],
+                ),
+              );
+            }
+            return Column(
+              children: users.map((u) => _AtRiskUserCard(user: u)).toList(),
+            );
+          },
+        ),
+      ],
+    ),
+  );
+}
+
+class _AtRiskUserCard extends StatelessWidget {
+  final Map<String, dynamic> user;
+  const _AtRiskUserCard({required this.user});
+
+  @override
+  Widget build(BuildContext context) {
+    final overall = _map(user['overall']);
+    final band = _text(overall['band'], 'unknown');
+    final score = (overall['score'] as num?)?.toInt() ?? 0;
+    final trend = _text(overall['trend']);
+    final name = _text(user['name'], _text(user['email'], 'Unknown user'));
+    final hotRegions = (user['hotRegions'] as List?)
+            ?.whereType<Map>()
+            .map((r) => _text(r['region']))
+            .where((r) => r.isNotEmpty)
+            .toList() ??
+        [];
+
+    final color = band == 'high'
+        ? AppColors.error
+        : band == 'elevated'
+        ? AppColors.warning
+        : AppColors.info;
+
+    final trendIcon = trend == 'up'
+        ? Icons.trending_up
+        : trend == 'down'
+        ? Icons.trending_down
+        : Icons.trending_flat;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AppCard(
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.warning_amber_rounded, color: color, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: Theme.of(context).textTheme.titleSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    hotRegions.isEmpty
+                        ? '${band[0].toUpperCase()}${band.substring(1)} risk'
+                        : hotRegions.join(', '),
+                    style: TextStyle(color: color, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '$score%',
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+                Icon(trendIcon, color: color, size: 14),
+              ],
+            ),
           ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }
 
 class _UsersTab extends StatefulWidget {

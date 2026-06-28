@@ -11,6 +11,11 @@ class AdminRepository {
   Future<Map<String, dynamic>> getDashboard() =>
       _getMap(ApiEndpoints.adminDashboard);
 
+  Future<List<Map<String, dynamic>>> getAtRiskUsers() => _getList(
+    ApiEndpoints.adminAtRiskUsers,
+    keys: const ['atRiskUsers', 'items', 'data'],
+  );
+
   Future<List<Map<String, dynamic>>> getUsers({
     int page = 1,
     int limit = 20,

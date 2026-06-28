@@ -7,6 +7,8 @@ const router = Router();
 router.get("/me/profile", authMiddleware, user.getProfile);
 router.post("/me/onboarding", authMiddleware, user.completeOnboarding);
 router.patch("/me/profile", authMiddleware, user.updateProfile);
+router.get("/me/blood-work", authMiddleware, user.getBloodWork);
+router.put("/me/blood-work", authMiddleware, user.updateBloodWork);
 router.post("/me/ai-plan", authMiddleware, user.generateAiPlan);
 router.delete("/me", authMiddleware, user.deleteMyAccount); // self soft-deactivate
 

@@ -95,6 +95,28 @@ export function computeNutrition(profile) {
         ? "Slight surplus (~10%) to support muscle gain."
         : "Maintenance calories.";
 
+  const bloodNotes = [];
+  const bw = profile.bloodWork ?? {};
+  if (bw.hemoglobin != null && ((gender === "Male" && bw.hemoglobin < 13.5) || (gender === "Female" && bw.hemoglobin < 12)))
+    bloodNotes.push("Low hemoglobin — include iron-rich foods (red meat, spinach, lentils) and pair with vitamin C.");
+  if (bw.ferritin != null && bw.ferritin < 20)
+    bloodNotes.push("Low ferritin — prioritize red meat, organ meats, and legumes. Consider an iron supplement.");
+  if (bw.vitaminD != null && bw.vitaminD < 30)
+    bloodNotes.push("Low vitamin D — add fatty fish, egg yolks, and fortified dairy. Consider supplementation.");
+  if (bw.vitaminB12 != null && bw.vitaminB12 < 200)
+    bloodNotes.push("Low B12 — increase meat, fish, and dairy intake, or supplement.");
+  if (bw.fastingGlucose != null && bw.fastingGlucose > 100)
+    bloodNotes.push("Elevated fasting glucose — favor low-GI carbs and reduce simple sugars.");
+  if (bw.ldl != null && bw.ldl > 130)
+    bloodNotes.push("High LDL — reduce saturated fat, increase omega-3 (salmon, walnuts, flaxseed).");
+  if (bw.hdl != null && bw.hdl < 40)
+    bloodNotes.push("Low HDL — add nuts, olive oil, avocado, and fatty fish.");
+  if (bw.calcium != null && bw.calcium < 8.5)
+    bloodNotes.push("Low calcium — increase dairy, leafy greens, and fortified foods.");
+  if (bw.magnesium != null && bw.magnesium < 1.7)
+    bloodNotes.push("Low magnesium — add nuts, seeds, dark chocolate, and whole grains.");
+  const bloodNote = bloodNotes.length > 0 ? " " + bloodNotes.join(" ") : "";
+
   return {
     dailyCalories: calories,
     protein_g,
@@ -102,7 +124,7 @@ export function computeNutrition(profile) {
     fat_g,
     hydrationLiters,
     mealStructure,
-    notes: goalNote + dietNote,
+    notes: goalNote + dietNote + bloodNote,
   };
 }
 

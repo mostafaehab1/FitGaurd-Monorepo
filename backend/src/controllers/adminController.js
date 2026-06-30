@@ -5,6 +5,7 @@ import { Exercise } from "../models/Exercise.js";
 import { WorkoutSession } from "../models/WorkoutSession.js";
 import { MistakeCategory } from "../models/MistakeCategory.js";
 import { InjuryRiskProfile } from "../models/InjuryRiskProfile.js";
+import { notify } from "../services/notificationService.js";
 import { AppError } from "../middlewares/errorHandler.js";
 
 function toPublicUser(user) {
@@ -94,11 +95,70 @@ export async function getAtRiskUsers(req, res, next) {
         overall: p.overall,
         hotRegions,
         sessionsConsidered: p.sessionsConsidered,
+        acknowledgedAt: p.acknowledgedAt ?? null,
         updatedAt: p.updatedAt,
       };
     });
 
     res.json({ atRiskUsers: result, total: result.length });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// PATCH /admin/at-risk-users/:userId/acknowledge { acknowledged }
+// Lets a gym admin triage the alert list by marking a user reviewed/handled.
+export async function acknowledgeAtRiskUser(req, res, next) {
+  try {
+    const acknowledged = req.body?.acknowledged ?? true;
+    if (typeof acknowledged !== "boolean") {
+      throw new AppError("acknowledged (boolean) is required", {
+        code: "VALIDATION_ERROR",
+      });
+    }
+    const update = acknowledged
+      ? { acknowledgedAt: new Date(), acknowledgedBy: req.auth.userId }
+      : { acknowledgedAt: null, acknowledgedBy: null };
+    const profile = await InjuryRiskProfile.findOneAndUpdate(
+      { userId: req.params.userId },
+      { $set: update },
+      { new: true }
+    );
+    if (!profile) {
+      throw new AppError("This user has no injury risk profile yet", {
+        statusCode: 404,
+        code: "NOT_FOUND",
+      });
+    }
+    res.json({ ok: true, acknowledgedAt: profile.acknowledgedAt ?? null });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// POST /admin/at-risk-users/:userId/notify { message }
+// Sends an in-app safety note from the gym to the at-risk member.
+export async function notifyAtRiskUser(req, res, next) {
+  try {
+    const message = String(req.body?.message ?? "").trim();
+    if (!message) {
+      throw new AppError("message is required", { code: "VALIDATION_ERROR" });
+    }
+    if (message.length > 500) {
+      throw new AppError("message must be 500 characters or fewer", {
+        code: "VALIDATION_ERROR",
+      });
+    }
+    const user = await User.findById(req.params.userId).select("_id").lean();
+    if (!user) {
+      throw new AppError("User not found", { statusCode: 404, code: "NOT_FOUND" });
+    }
+    await notify(req.params.userId, "risk_alert", {
+      title: "A note from your gym",
+      body: message,
+      metadata: { from: "admin", adminId: String(req.auth.userId) },
+    });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

@@ -145,15 +145,15 @@ class _LoginScreenDarkState extends State<LoginScreenDark> {
             onPressed: _login,
           ),
           const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          // Wrap (not Row) so the prompt text is never truncated — on a
+          // narrow screen the button flows to a second centered line instead.
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Flexible(
-                child: Text(
-                  'New to FitGuard?',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: AppColors.textSecondary),
-                ),
+              const Text(
+                'New to FitGuard?',
+                style: TextStyle(color: AppColors.textSecondary),
               ),
               TextButton(
                 style: TextButton.styleFrom(

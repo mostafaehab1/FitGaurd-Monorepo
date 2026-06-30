@@ -53,6 +53,13 @@ const injuryRiskProfileSchema = new mongoose.Schema(
     byExercise: { type: [exerciseBreakdownSchema], default: [] }, // descriptive
     byMistakeCategory: { type: [mistakeBreakdownSchema], default: [] }, // descriptive
     sessionsConsidered: { type: Number, default: 0 },
+    // Admin triage: set when a gym admin has reviewed/handled this user's risk.
+    acknowledgedAt: { type: Date, default: null },
+    acknowledgedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     updatedAt: { type: Date, default: () => new Date() },
   },
   { timestamps: true }

@@ -8,6 +8,7 @@ import 'package:fit_guard_app/features/fitguard/data/fitguard_repository.dart';
 import 'package:fit_guard_app/presentation/screens/auth/data/auth_repo.dart';
 import 'package:fit_guard_app/presentation/screens/auth/view/login_screen.dart';
 import 'package:fit_guard_app/shared/app_ui.dart';
+import 'package:fit_guard_app/shared/authenticated_media_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -20,6 +21,7 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int _index = 0;
+  int _pendingApps = 0;
   late final Future<bool> _allowed = PrefHelper.getUserRole().then(
     (role) => role == 'admin',
   );
@@ -31,6 +33,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     'Exercises',
     'Mistakes',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshPending();
+  }
+
+  // Pending coach applications drive the badge on the Requests tab — the
+  // admin's "you have something to review" signal.
+  Future<void> _refreshPending() async {
+    try {
+      final apps = await AdminRepository.instance.getCoachApplications();
+      if (mounted) setState(() => _pendingApps = apps.length);
+    } catch (_) {}
+  }
 
   Future<void> _logout() async {
     await AuthRepo().logout();
@@ -55,9 +72,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         );
       }
       final pages = [
-        const _OverviewTab(),
+        _OverviewTab(onNavigate: (i) => setState(() => _index = i)),
         const _UsersTab(),
-        const _ApplicationsTab(),
+        _ApplicationsTab(onDecided: _refreshPending),
         const _ExercisesTab(),
         const _MistakesTab(),
       ];
@@ -76,24 +93,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,
           onDestinationSelected: (value) => setState(() => _index = value),
-          destinations: const [
-            NavigationDestination(
+          destinations: [
+            const NavigationDestination(
               icon: Icon(Icons.dashboard_outlined),
               label: 'Overview',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.people_outline),
               label: 'Users',
             ),
             NavigationDestination(
-              icon: Icon(Icons.badge_outlined),
+              icon: Badge(
+                isLabelVisible: _pendingApps > 0,
+                label: Text('$_pendingApps'),
+                child: const Icon(Icons.badge_outlined),
+              ),
               label: 'Requests',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.fitness_center),
               label: 'Exercises',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.healing_outlined),
               label: 'Mistakes',
             ),
@@ -105,25 +126,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 }
 
 class _OverviewTab extends StatefulWidget {
-  const _OverviewTab();
+  final void Function(int tabIndex) onNavigate;
+  const _OverviewTab({required this.onNavigate});
   @override
   State<_OverviewTab> createState() => _OverviewTabState();
 }
 
 class _OverviewTabState extends State<_OverviewTab> {
+  String _band = 'elevated';
   late Future<Map<String, dynamic>> _future = AdminRepository.instance
       .getDashboard();
   late Future<List<Map<String, dynamic>>> _atRisk = AdminRepository.instance
-      .getAtRiskUsers();
+      .getAtRiskUsers(band: _band);
 
   Future<void> _refreshAll() async {
     final d = AdminRepository.instance.getDashboard();
-    final r = AdminRepository.instance.getAtRiskUsers();
+    final r = AdminRepository.instance.getAtRiskUsers(band: _band);
     setState(() {
       _future = d;
       _atRisk = r;
     });
     await Future.wait([d, r]);
+  }
+
+  void _reloadAtRisk() => setState(
+    () => _atRisk = AdminRepository.instance.getAtRiskUsers(band: _band),
+  );
+
+  // Stat tiles deep-link into the management tab that owns them.
+  int? _tabForMetric(String key) {
+    switch (key) {
+      case 'users':
+      case 'coaches':
+        return 1;
+      case 'pendingCoachApplications':
+        return 2;
+      case 'activeExercises':
+        return 3;
+      default:
+        return null;
+    }
   }
 
   @override
@@ -134,7 +176,7 @@ class _OverviewTabState extends State<_OverviewTab> {
       children: [
         const SectionHeader(
           title: 'FitGuard operations',
-          subtitle: 'Live metrics returned by the administration API.',
+          subtitle: 'Tap a tile to jump straight into managing that area.',
         ),
         const SizedBox(height: 12),
         _AsyncView<Map<String, dynamic>>(
@@ -157,24 +199,38 @@ class _OverviewTabState extends State<_OverviewTab> {
                 mainAxisSpacing: 10,
               ),
               itemCount: metrics.length,
-              itemBuilder: (_, index) => StatCard(
-                label: _label(metrics[index].key),
-                value: metrics[index].value.toString(),
-                icon: _metricIcon(metrics[index].key),
-                color: _metricColor(index),
-              ),
+              itemBuilder: (_, index) {
+                final key = metrics[index].key;
+                final tab = _tabForMetric(key);
+                return StatCard(
+                  label: _label(key),
+                  value: metrics[index].value.toString(),
+                  icon: _metricIcon(key),
+                  color: _metricColor(index),
+                  onTap: tab == null ? null : () => widget.onNavigate(tab),
+                );
+              },
             );
           },
         ),
         const SizedBox(height: 20),
         const SectionHeader(
           title: 'Injury risk alerts',
-          subtitle: 'Users with elevated or high cumulative injury risk.',
+          subtitle: 'Review at-risk members and reach out before injuries '
+              'happen.',
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
+        _BandFilter(
+          band: _band,
+          onChanged: (value) {
+            setState(() => _band = value);
+            _reloadAtRisk();
+          },
+        ),
+        const SizedBox(height: 12),
         _AsyncView<List<Map<String, dynamic>>>(
           future: _atRisk,
-          onRetry: _refreshAll,
+          onRetry: _reloadAtRisk,
           builder: (users) {
             if (users.isEmpty) {
               return const AppCard(
@@ -183,14 +239,24 @@ class _OverviewTabState extends State<_OverviewTab> {
                     Icon(Icons.check_circle_outline, color: AppColors.success),
                     SizedBox(width: 12),
                     Expanded(
-                      child: Text('No users currently at elevated risk.'),
+                      child: Text('No members at this risk level right now.'),
                     ),
                   ],
                 ),
               );
             }
+            // Unreviewed members float to the top; reviewed ones sink down.
+            final sorted = [...users]..sort((a, b) {
+              final aAck = _text(a['acknowledgedAt']).isEmpty ? 0 : 1;
+              final bAck = _text(b['acknowledgedAt']).isEmpty ? 0 : 1;
+              return aAck - bAck;
+            });
             return Column(
-              children: users.map((u) => _AtRiskUserCard(user: u)).toList(),
+              children: sorted
+                  .map(
+                    (u) => _AtRiskUserCard(user: u, onChanged: _refreshAll),
+                  )
+                  .toList(),
             );
           },
         ),
@@ -199,9 +265,32 @@ class _OverviewTabState extends State<_OverviewTab> {
   );
 }
 
+class _BandFilter extends StatelessWidget {
+  final String band;
+  final ValueChanged<String> onChanged;
+  const _BandFilter({required this.band, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => SegmentedButton<String>(
+    showSelectedIcon: false,
+    style: const ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    segments: const [
+      ButtonSegment(value: 'moderate', label: Text('Moderate')),
+      ButtonSegment(value: 'elevated', label: Text('Elevated')),
+      ButtonSegment(value: 'high', label: Text('High')),
+    ],
+    selected: {band},
+    onSelectionChanged: (selection) => onChanged(selection.first),
+  );
+}
+
 class _AtRiskUserCard extends StatelessWidget {
   final Map<String, dynamic> user;
-  const _AtRiskUserCard({required this.user});
+  final Future<void> Function() onChanged;
+  const _AtRiskUserCard({required this.user, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -210,18 +299,9 @@ class _AtRiskUserCard extends StatelessWidget {
     final score = (overall['score'] as num?)?.toInt() ?? 0;
     final trend = _text(overall['trend']);
     final name = _text(user['name'], _text(user['email'], 'Unknown user'));
-    final hotRegions = (user['hotRegions'] as List?)
-            ?.whereType<Map>()
-            .map((r) => _text(r['region']))
-            .where((r) => r.isNotEmpty)
-            .toList() ??
-        [];
-
-    final color = band == 'high'
-        ? AppColors.error
-        : band == 'elevated'
-        ? AppColors.warning
-        : AppColors.info;
+    final acknowledged = _text(user['acknowledgedAt']).isNotEmpty;
+    final hotRegions = _hotRegions(user);
+    final color = _bandColor(band);
 
     final trendIcon = trend == 'up'
         ? Icons.trending_up
@@ -232,6 +312,7 @@ class _AtRiskUserCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AppCard(
+        onTap: () => _showAtRiskActions(context, user, onChanged),
         child: Row(
           children: [
             Container(
@@ -248,21 +329,36 @@ class _AtRiskUserCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    name,
-                    style: Theme.of(context).textTheme.titleSmall,
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          style: Theme.of(context).textTheme.titleSmall,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (acknowledged) ...[
+                        const SizedBox(width: 6),
+                        const _ReviewedChip(),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
                     hotRegions.isEmpty
-                        ? '${band[0].toUpperCase()}${band.substring(1)} risk'
-                        : hotRegions.join(', '),
+                        ? '${_cap(band)} risk'
+                        : hotRegions
+                            .map((r) => _label(_text(r['region'])))
+                            .join(', '),
                     style: TextStyle(color: color, fontSize: 12),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -277,11 +373,381 @@ class _AtRiskUserCard extends StatelessWidget {
                 Icon(trendIcon, color: color, size: 14),
               ],
             ),
+            const Icon(Icons.chevron_right, color: AppColors.textTertiary),
           ],
         ),
       ),
     );
   }
+}
+
+class _ReviewedChip extends StatelessWidget {
+  const _ReviewedChip();
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: AppColors.success.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.check, size: 11, color: AppColors.success),
+        SizedBox(width: 3),
+        Text(
+          'Reviewed',
+          style: TextStyle(
+            color: AppColors.success,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _showAtRiskActions(
+  BuildContext context,
+  Map<String, dynamic> user,
+  Future<void> Function() onChanged,
+) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  builder: (_) => _AtRiskActionSheet(user: user, onChanged: onChanged),
+);
+
+// Drill-down sheet: explains WHY a member is flagged and gives the admin
+// real actions (message, mark reviewed, open profile).
+class _AtRiskActionSheet extends StatefulWidget {
+  final Map<String, dynamic> user;
+  final Future<void> Function() onChanged;
+  const _AtRiskActionSheet({required this.user, required this.onChanged});
+  @override
+  State<_AtRiskActionSheet> createState() => _AtRiskActionSheetState();
+}
+
+class _AtRiskActionSheetState extends State<_AtRiskActionSheet> {
+  bool _busy = false;
+  late bool _acknowledged = _text(widget.user['acknowledgedAt']).isNotEmpty;
+
+  String get _userId => _text(widget.user['userId'] ?? widget.user['id']);
+
+  Future<void> _toggleAck() async {
+    if (_userId.isEmpty) return;
+    final next = !_acknowledged;
+    setState(() => _busy = true);
+    try {
+      await AdminRepository.instance.acknowledgeAtRiskUser(
+        _userId,
+        acknowledged: next,
+      );
+      await widget.onChanged();
+      if (!mounted) return;
+      setState(() {
+        _acknowledged = next;
+        _busy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(next ? 'Marked as reviewed.' : 'Marked as unreviewed.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _error(context, error, 'Could not update the review state.');
+    }
+  }
+
+  Future<void> _message() async {
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (_) => _MessageMemberDialog(user: widget.user),
+    );
+    if (sent == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Message sent to the member.')),
+      );
+    }
+  }
+
+  void _openProfile() {
+    if (_userId.isEmpty) return;
+    Navigator.pop(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => _AdminUserDetailsScreen(id: _userId)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final overall = _map(widget.user['overall']);
+    final band = _text(overall['band'], 'unknown');
+    final score = (overall['score'] as num?)?.toInt() ?? 0;
+    final color = _bandColor(band);
+    final name = _text(
+      widget.user['name'],
+      _text(widget.user['email'], 'Member'),
+    );
+    final email = _text(widget.user['email']);
+    final hotRegions = _hotRegions(widget.user);
+    final sessions = (widget.user['sessionsConsidered'] as num?)?.toInt() ?? 0;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        4,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: color.withValues(alpha: 0.15),
+                  child: Icon(Icons.warning_amber_rounded, color: color),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: Theme.of(context).textTheme.titleMedium,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (email.isNotEmpty)
+                        Text(
+                          email,
+                          style: Theme.of(context).textTheme.bodySmall,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '${_cap(band)} · $score%',
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Why this member is flagged',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+            if (hotRegions.isEmpty)
+              Text(
+                'Overall injury risk is $band ($score%).',
+                style: const TextStyle(color: AppColors.textSecondary),
+              )
+            else
+              ...hotRegions.map((r) => _RegionRow(region: r)),
+            const SizedBox(height: 8),
+            Text(
+              'Based on $sessions recent session${sessions == 1 ? '' : 's'}.',
+              style: const TextStyle(
+                color: AppColors.textTertiary,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _busy ? null : _message,
+              icon: const Icon(Icons.send_outlined),
+              label: const Text('Message member'),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _toggleAck,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(_acknowledged ? Icons.undo : Icons.check),
+              label: Text(
+                _acknowledged ? 'Mark as unreviewed' : 'Mark as reviewed',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: _openProfile,
+              icon: const Icon(Icons.person_outline),
+              label: const Text('Open full profile'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RegionRow extends StatelessWidget {
+  final Map<String, dynamic> region;
+  const _RegionRow({required this.region});
+  @override
+  Widget build(BuildContext context) {
+    final band = _text(region['band'], 'low');
+    final score = (region['score'] as num?)?.toInt() ?? 0;
+    final trend = _text(region['trend']);
+    final color = _bandColor(band);
+    final trendIcon = trend == 'up'
+        ? Icons.trending_up
+        : trend == 'down'
+        ? Icons.trending_down
+        : Icons.trending_flat;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _label(_text(region['region'])),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          Icon(trendIcon, size: 14, color: color),
+          const SizedBox(width: 6),
+          Text(
+            '${_cap(band)} · $score%',
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageMemberDialog extends StatefulWidget {
+  final Map<String, dynamic> user;
+  const _MessageMemberDialog({required this.user});
+  @override
+  State<_MessageMemberDialog> createState() => _MessageMemberDialogState();
+}
+
+class _MessageMemberDialogState extends State<_MessageMemberDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: _template(),
+  );
+  bool _sending = false;
+
+  String _firstName() {
+    final name = _text(widget.user['name']);
+    if (name.isEmpty) return 'there';
+    return name.split(' ').first;
+  }
+
+  String _template() {
+    final hot = _hotRegions(widget.user);
+    final region = hot.isEmpty
+        ? ''
+        : _label(_text(hot.first['region'])).toLowerCase();
+    if (region.isNotEmpty) {
+      return 'Hi ${_firstName()}, your recent FitGuard sessions show $region '
+          'strain building up. Please ease off the load on those movements and '
+          'consider booking a session with a coach to check your form.';
+    }
+    return 'Hi ${_firstName()}, your recent FitGuard sessions show your injury '
+        'risk trending up. Please ease off the load and consider booking a '
+        'session with a coach to review your form.';
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final text = _controller.text.trim();
+    final userId = _text(widget.user['userId'] ?? widget.user['id']);
+    if (text.isEmpty || userId.isEmpty) return;
+    setState(() => _sending = true);
+    try {
+      await AdminRepository.instance.notifyAtRiskUser(userId, text);
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      _error(context, error, 'Could not send the message.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Message member'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Sent as an in-app safety note from the gym.',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _controller,
+          maxLines: 5,
+          maxLength: 500,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: _sending ? null : () => Navigator.pop(context, false),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _sending ? null : _send,
+        child: _sending
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Text('Send'),
+      ),
+    ],
+  );
 }
 
 class _UsersTab extends StatefulWidget {
@@ -580,7 +1046,8 @@ class _AdminUserDetailsScreenState extends State<_AdminUserDetailsScreen> {
 }
 
 class _ApplicationsTab extends StatefulWidget {
-  const _ApplicationsTab();
+  final Future<void> Function()? onDecided;
+  const _ApplicationsTab({this.onDecided});
   @override
   State<_ApplicationsTab> createState() => _ApplicationsTabState();
 }
@@ -589,21 +1056,19 @@ class _ApplicationsTabState extends State<_ApplicationsTab> {
   late Future<List<Map<String, dynamic>>> _future = AdminRepository.instance
       .getCoachApplications();
 
-  void _reload() =>
-      setState(() => _future = AdminRepository.instance.getCoachApplications());
+  void _reload() {
+    setState(() => _future = AdminRepository.instance.getCoachApplications());
+    widget.onDecided?.call();
+  }
 
-  Future<void> _decide(Map<String, dynamic> item, String decision) async {
-    final id = _text(item['id'] ?? item['_id']);
-    if (id.isEmpty) return;
-    try {
-      await AdminRepository.instance.decideCoachApplication(
-        id: id,
-        decision: decision,
-      );
-      _reload();
-    } catch (error) {
-      if (mounted) _error(context, error, 'Could not update this application.');
-    }
+  Future<void> _openReview(Map<String, dynamic> item) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _ApplicationReviewScreen(application: item),
+      ),
+    );
+    if (changed == true) _reload();
   }
 
   @override
@@ -611,49 +1076,549 @@ class _ApplicationsTabState extends State<_ApplicationsTab> {
     future: _future,
     onRetry: _reload,
     builder: (items) => items.isEmpty
-        ? const Center(child: Text('No coach applications.'))
+        ? const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.inbox_outlined,
+                    size: 48,
+                    color: AppColors.textTertiary,
+                  ),
+                  SizedBox(height: 12),
+                  Text('No pending coach applications.'),
+                ],
+              ),
+            ),
+          )
         : ListView.builder(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             itemCount: items.length,
-            itemBuilder: (context, index) {
-              final item = items[index];
-              final user = _map(item['user']);
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _text(item['name'] ?? user['name'], 'Coach applicant'),
-                        style: Theme.of(context).textTheme.titleMedium,
+            itemBuilder: (context, index) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _ApplicationCard(
+                application: items[index],
+                onTap: () => _openReview(items[index]),
+              ),
+            ),
+          ),
+  );
+}
+
+class _ApplicationCard extends StatelessWidget {
+  final Map<String, dynamic> application;
+  final VoidCallback onTap;
+  const _ApplicationCard({required this.application, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final user = _map(application['userId']);
+    final profile = _map(user['profile']);
+    final name = _text(
+      application['fullName'],
+      _text(profile['name'], _text(user['email'], 'Coach applicant')),
+    );
+    final email = _text(user['email']);
+    final years = (application['yearsExperience'] as num?)?.toInt() ?? 0;
+    final specialties = ((application['specialties'] as List?) ?? const [])
+        .map((e) => _text(e))
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final certCount =
+        ((application['certificationMediaIds'] as List?) ?? const []).length;
+
+    return AppCard(
+      onTap: onTap,
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 22,
+            backgroundColor: AppColors.primarySoft,
+            child: Text(
+              (name.isNotEmpty ? name[0] : '?').toUpperCase(),
+              style: const TextStyle(
+                color: AppColors.primaryDark,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: Theme.of(context).textTheme.titleMedium,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
+                if (email.isNotEmpty)
+                  Text(
+                    email,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _MiniTag(
+                      icon: Icons.timeline,
+                      label: '$years yr${years == 1 ? '' : 's'}',
+                    ),
+                    if (specialties.isNotEmpty)
+                      _MiniTag(
+                        icon: Icons.fitness_center,
+                        label: specialties.length == 1
+                            ? specialties.first
+                            : '${specialties.length} specialties',
                       ),
-                      const SizedBox(height: 5),
-                      Text(_text(item['bio'], 'No bio provided.')),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => _decide(item, 'rejected'),
-                              child: const Text('Reject'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: () => _decide(item, 'approved'),
-                              child: const Text('Approve'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                    _MiniTag(
+                      icon: Icons.workspace_premium_outlined,
+                      label: '$certCount cert${certCount == 1 ? '' : 's'}',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, color: AppColors.textTertiary),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _MiniTag({required this.icon, required this.label});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: AppColors.surfaceMuted,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: AppColors.textSecondary),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ApplicationReviewScreen extends StatefulWidget {
+  final Map<String, dynamic> application;
+  const _ApplicationReviewScreen({required this.application});
+  @override
+  State<_ApplicationReviewScreen> createState() =>
+      _ApplicationReviewScreenState();
+}
+
+class _ApplicationReviewScreenState extends State<_ApplicationReviewScreen> {
+  bool _busy = false;
+
+  String get _id =>
+      _text(widget.application['id'] ?? widget.application['_id']);
+
+  Future<void> _approve() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Approve coach?'),
+        content: const Text(
+          'This makes their coach profile public and grants coach access.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Approve'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) _decide('approved', '');
+  }
+
+  Future<void> _reject() async {
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Reject application'),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          maxLength: 300,
+          decoration: const InputDecoration(
+            hintText: 'Reason (shared with the applicant)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (reason != null) _decide('rejected', reason);
+  }
+
+  Future<void> _decide(String decision, String note) async {
+    if (_id.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await AdminRepository.instance.decideCoachApplication(
+        id: _id,
+        decision: decision,
+        note: note,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            decision == 'approved'
+                ? 'Coach approved.'
+                : 'Application rejected.',
+          ),
+        ),
+      );
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _error(context, error, 'Could not update this application.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = widget.application;
+    final user = _map(app['userId']);
+    final profile = _map(user['profile']);
+    final name = _text(app['fullName'], _text(profile['name'], 'Coach applicant'));
+    final email = _text(user['email']);
+    final phone = _text(app['phone']);
+    final nationalId = _text(app['nationalIdNumber']);
+    final years = (app['yearsExperience'] as num?)?.toInt() ?? 0;
+    final bio = _text(app['bio'], 'No bio provided.');
+    final note = _text(app['applicantNote']);
+    final specialties = ((app['specialties'] as List?) ?? const [])
+        .map((e) => _text(e))
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final idMediaId = _text(app['governmentIdMediaId']);
+    final certIds = ((app['certificationMediaIds'] as List?) ?? const [])
+        .map((e) => _text(e))
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Review application')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 26,
+                backgroundColor: AppColors.primarySoft,
+                child: Text(
+                  (name.isNotEmpty ? name[0] : '?').toUpperCase(),
+                  style: const TextStyle(
+                    color: AppColors.primaryDark,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 20,
                   ),
                 ),
-              );
-            },
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: Theme.of(context).textTheme.titleLarge,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (email.isNotEmpty)
+                      Text(email, style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 18),
+          _ReviewSection(
+            title: 'Contact & identity',
+            children: [
+              _InfoRow(
+                icon: Icons.phone_outlined,
+                label: 'Phone',
+                value: phone.isEmpty ? '—' : phone,
+              ),
+              _InfoRow(
+                icon: Icons.fingerprint,
+                label: 'National ID',
+                value: nationalId.isEmpty ? '—' : nationalId,
+              ),
+              if (_text(profile['gender']).isNotEmpty)
+                _InfoRow(
+                  icon: Icons.person_outline,
+                  label: 'Gender',
+                  value: _text(profile['gender']),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _ReviewSection(
+            title: 'Experience',
+            children: [
+              _InfoRow(
+                icon: Icons.timeline,
+                label: 'Years',
+                value: '$years',
+              ),
+              if (specialties.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: specialties
+                        .map((s) => Chip(label: Text(s)))
+                        .toList(),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Text(bio, style: const TextStyle(height: 1.4)),
+              if (note.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Note from applicant',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  note,
+                  style: const TextStyle(color: AppColors.textSecondary),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 14),
+          _ReviewSection(
+            title: 'Government ID',
+            children: [
+              if (idMediaId.isEmpty)
+                const Text(
+                  'No ID uploaded.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                )
+              else
+                _DocImage(mediaId: idMediaId, label: 'Government ID'),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _ReviewSection(
+            title: 'Certificates (${certIds.length})',
+            children: [
+              if (certIds.isEmpty)
+                const Text(
+                  'No certificates provided.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                )
+              else
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: certIds
+                      .map(
+                        (id) =>
+                            _DocImage(mediaId: id, label: 'Certificate', size: 100),
+                      )
+                      .toList(),
+                ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _reject,
+                  icon: const Icon(Icons.close, color: AppColors.error),
+                  label: const Text(
+                    'Reject',
+                    style: TextStyle(color: AppColors.error),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : _approve,
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.check),
+                  label: const Text('Approve'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReviewSection extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+  const _ReviewSection({required this.title, required this.children});
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 10),
+        ...children,
+      ],
+    ),
+  );
+}
+
+class _InfoRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      children: [
+        Icon(icon, size: 18, color: AppColors.textSecondary),
+        const SizedBox(width: 10),
+        Text(label, style: const TextStyle(color: AppColors.textSecondary)),
+        const Spacer(),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _DocImage extends StatelessWidget {
+  final String mediaId;
+  final String label;
+  final double size;
+  const _DocImage({required this.mediaId, required this.label, this.size = 0});
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: () => Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _MediaViewerScreen(mediaId: mediaId, title: label),
+      ),
+    ),
+    child: size > 0
+        ? AuthenticatedMediaImage(
+            mediaId: mediaId,
+            width: size,
+            height: size,
+            borderRadius: BorderRadius.circular(10),
+          )
+        : AuthenticatedMediaImage(
+            mediaId: mediaId,
+            width: double.infinity,
+            height: 200,
+            borderRadius: BorderRadius.circular(10),
+          ),
+  );
+}
+
+class _MediaViewerScreen extends StatelessWidget {
+  final String mediaId;
+  final String title;
+  const _MediaViewerScreen({required this.mediaId, required this.title});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    appBar: AppBar(
+      backgroundColor: Colors.black,
+      foregroundColor: Colors.white,
+      title: Text(title),
+    ),
+    body: Center(
+      child: InteractiveViewer(
+        minScale: 0.5,
+        maxScale: 4,
+        child: AuthenticatedMediaImage(mediaId: mediaId, fit: BoxFit.contain),
+      ),
+    ),
   );
 }
 
@@ -1241,6 +2206,19 @@ String _label(String value) => value
     .replaceAllMapped(RegExp(r'([A-Z])'), (match) => ' ${match.group(1)}')
     .replaceAll('_', ' ')
     .trim();
+String _cap(String value) =>
+    value.isEmpty ? value : '${value[0].toUpperCase()}${value.substring(1)}';
+Color _bandColor(String band) => band == 'high'
+    ? AppColors.error
+    : band == 'elevated'
+    ? AppColors.warning
+    : AppColors.info;
+List<Map<String, dynamic>> _hotRegions(Map<String, dynamic> user) =>
+    (user['hotRegions'] as List?)
+        ?.whereType<Map>()
+        .map((r) => Map<String, dynamic>.from(r))
+        .toList() ??
+    const [];
 List<String> _csv(String value) => value
     .split(',')
     .map((item) => item.trim())

@@ -9,6 +9,8 @@ export const NOTIFICATION_TYPES = [
   "subscription_expired",
   "plan_updated",
   "risk_alert",
+  "admin_risk_alert",
+  "coach_application_submitted",
 ];
 
 const notificationSchema = new mongoose.Schema(

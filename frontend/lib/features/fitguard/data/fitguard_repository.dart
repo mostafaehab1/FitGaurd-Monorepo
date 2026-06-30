@@ -245,6 +245,9 @@ class FitGuardRepository {
       );
 
   Future<void> applyAsCoach({
+    required String fullName,
+    required String phone,
+    required String nationalIdNumber,
     required String bio,
     required List<String> specialties,
     required int yearsExperience,
@@ -252,6 +255,9 @@ class FitGuardRepository {
     required List<String> certificationMediaIds,
   }) async =>
       _ensure(await _api.post(ApiEndpoints.coachApplications, {
+        'fullName': fullName,
+        'phone': phone,
+        'nationalIdNumber': nationalIdNumber,
         'bio': bio,
         'specialties': specialties,
         'yearsExperience': yearsExperience,

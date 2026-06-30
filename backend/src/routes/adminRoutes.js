@@ -10,6 +10,8 @@ router.use(authMiddleware, requireRole("admin"));
 
 router.get("/dashboard", admin.getDashboard);
 router.get("/at-risk-users", admin.getAtRiskUsers);
+router.patch("/at-risk-users/:userId/acknowledge", admin.acknowledgeAtRiskUser);
+router.post("/at-risk-users/:userId/notify", admin.notifyAtRiskUser);
 router.get("/users", admin.listUsers);
 router.get("/users/:id", admin.getUserById);
 router.patch("/users/:id/role", admin.updateUserRole);

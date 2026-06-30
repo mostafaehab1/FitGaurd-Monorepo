@@ -317,9 +317,11 @@ class _LabField extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 10),
+        // Number entry. The unit lives in its own column to the right so a
+        // 3-digit value and a 5-char unit (e.g. "mg/dL") can never collide.
         SizedBox(
-          width: 80,
+          width: 64,
           child: TextFormField(
             controller: controller,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -331,16 +333,11 @@ class _LabField extends StatelessWidget {
             decoration: InputDecoration(
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(
-                horizontal: 8,
+                horizontal: 6,
                 vertical: 10,
               ),
               hintText: '—',
               hintStyle: const TextStyle(color: AppColors.textTertiary),
-              suffixText: spec.unit,
-              suffixStyle: const TextStyle(
-                fontSize: 10,
-                color: AppColors.textTertiary,
-              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide: const BorderSide(color: AppColors.border),
@@ -356,6 +353,21 @@ class _LabField extends StatelessWidget {
               if (n == null || n < 0) return 'Invalid';
               return null;
             },
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 44,
+          child: Text(
+            spec.unit,
+            maxLines: 1,
+            overflow: TextOverflow.visible,
+            softWrap: false,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],

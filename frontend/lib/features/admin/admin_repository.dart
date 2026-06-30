@@ -11,9 +11,25 @@ class AdminRepository {
   Future<Map<String, dynamic>> getDashboard() =>
       _getMap(ApiEndpoints.adminDashboard);
 
-  Future<List<Map<String, dynamic>>> getAtRiskUsers() => _getList(
+  Future<List<Map<String, dynamic>>> getAtRiskUsers({
+    String band = 'elevated',
+  }) => _getList(
     ApiEndpoints.adminAtRiskUsers,
+    query: {'band': band},
     keys: const ['atRiskUsers', 'items', 'data'],
+  );
+
+  Future<void> acknowledgeAtRiskUser(
+    String userId, {
+    bool acknowledged = true,
+  }) => _patch(
+    '${ApiEndpoints.adminAtRiskUsers}/$userId/acknowledge',
+    {'acknowledged': acknowledged},
+  );
+
+  Future<void> notifyAtRiskUser(String userId, String message) => _post(
+    '${ApiEndpoints.adminAtRiskUsers}/$userId/notify',
+    {'message': message},
   );
 
   Future<List<Map<String, dynamic>>> getUsers({

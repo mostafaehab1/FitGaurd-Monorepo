@@ -12,8 +12,17 @@ import { notify } from "../services/notificationService.js";
 // POST /coaches/applications (user)
 export async function applyForCoach(req, res, next) {
   try {
-    const { bio, specialties, yearsExperience, governmentIdMediaId, certificationMediaIds, applicantNote } =
-      req.body ?? {};
+    const {
+      bio,
+      specialties,
+      yearsExperience,
+      governmentIdMediaId,
+      certificationMediaIds,
+      applicantNote,
+      fullName,
+      phone,
+      nationalIdNumber,
+    } = req.body ?? {};
     const existing = await CoachApplication.findOne({ userId: req.auth.userId });
     if (existing && existing.status === "pending") {
       throw new AppError("You already have a pending application", {
@@ -25,6 +34,9 @@ export async function applyForCoach(req, res, next) {
       { userId: req.auth.userId },
       {
         $set: {
+          fullName: String(fullName ?? "").trim(),
+          phone: String(phone ?? "").trim(),
+          nationalIdNumber: String(nationalIdNumber ?? "").trim(),
           bio: String(bio ?? "").trim(),
           specialties: Array.isArray(specialties)
             ? specialties.map((s) => String(s).trim()).filter(Boolean)
@@ -41,6 +53,31 @@ export async function applyForCoach(req, res, next) {
       },
       { upsert: true, new: true }
     );
+
+    // Alert every admin so applications don't sit unreviewed.
+    try {
+      const applicant = await User.findById(req.auth.userId)
+        .select("email profile.name")
+        .lean();
+      const who =
+        String(fullName ?? "").trim() ||
+        applicant?.profile?.name ||
+        applicant?.email ||
+        "A member";
+      const admins = await User.find({ role: "admin" }).select("_id").lean();
+      await Promise.all(
+        admins.map((a) =>
+          notify(a._id, "coach_application_submitted", {
+            title: "New coach application",
+            body: `${who} applied to become a coach. Review their credentials in the admin panel.`,
+            metadata: { applicationId: String(app.id), userId: String(req.auth.userId) },
+          })
+        )
+      );
+    } catch (notifyErr) {
+      console.warn("[applyForCoach] admin notify failed:", notifyErr.message);
+    }
+
     res.status(201).json({ application: app });
   } catch (err) {
     next(err);

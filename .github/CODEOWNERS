@@ -1,0 +1,11 @@
+# Every change requires review and approval from the repo lead before it can
+# be merged into a protected branch.
+#
+# This works together with branch protection on `main`:
+#   - Require a pull request before merging
+#   - Require approvals (1)
+#   - Require review from Code Owners
+#
+# The pattern below makes the lead a required reviewer for ALL files.
+# (Confirm the username matches the GitHub handle of the repo owner.)
+* @mostafaehab1

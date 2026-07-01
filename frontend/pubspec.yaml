@@ -29,6 +29,7 @@ dependencies:
   video_thumbnail: ^0.5.3
   path_provider: ^2.1.4
   connectivity_plus: ^6.1.4
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:
@@ -53,3 +54,4 @@ flutter:
   assets:
     - assets/
     - assets/icon/
+    - assets/exercise_gifs/

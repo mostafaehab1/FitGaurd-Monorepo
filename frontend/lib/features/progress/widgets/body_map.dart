@@ -1,5 +1,6 @@
 import 'package:fit_guard_app/Core/constants/app_colors.dart';
 import 'package:fit_guard_app/features/fitguard/models/fitguard_models.dart';
+import 'package:fit_guard_app/features/progress/widgets/muscle_map.dart';
 import 'package:flutter/material.dart';
 
 Color bandColor(String band) => switch (band) {
@@ -15,173 +16,189 @@ IconData trendIcon(String trend) => switch (trend) {
   _ => Icons.remove_rounded,
 };
 
+String _cap(String s) =>
+    s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
+String _bandHex(String band) => switch (band) {
+  'high' => '#EF4444',
+  'elevated' => '#F59E0B',
+  'moderate' => '#2563EB',
+  _ => '#22C55E',
+};
+
+// Injury-risk regions -> muscle-slug fills (worst band wins per muscle).
+Map<String, String> _riskHighlight(List<RegionRisk> regions) {
+  const rank = {'moderate': 1, 'elevated': 2, 'high': 3};
+  final slugRank = <String, int>{};
+  final out = <String, String>{};
+  for (final r in regions) {
+    final rr = rank[r.band] ?? 0;
+    if (rr == 0) continue;
+    final slugs = kRegionToSlugs[r.region.toLowerCase().trim()];
+    if (slugs == null) continue;
+    for (final s in slugs) {
+      if (rr > (slugRank[s] ?? 0)) {
+        slugRank[s] = rr;
+        out[s] = _bandHex(r.band);
+      }
+    }
+  }
+  return out;
+}
+
+/// Anatomical risk map: front + back muscle figures tinted by injury risk,
+/// with a precise per-region readout and a band legend below.
 class BodyMapWidget extends StatelessWidget {
   final List<RegionRisk> regions;
   const BodyMapWidget({super.key, required this.regions});
 
   @override
   Widget build(BuildContext context) {
-    final byName = <String, RegionRisk>{};
-    for (final r in regions) {
-      byName[r.region.toLowerCase()] = r;
-    }
-    return SizedBox(
-      height: 320,
-      child: LayoutBuilder(
-        builder: (context, constraints) => CustomPaint(
-          size: Size(constraints.maxWidth, 320),
-          painter: _BodyPainter(byName),
+    final sorted = [...regions]..sort((a, b) => b.score.compareTo(a.score));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 280,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _Figure(regions: regions, front: true)),
+              const SizedBox(width: 8),
+              Expanded(child: _Figure(regions: regions, front: false)),
+            ],
+          ),
         ),
+        const SizedBox(height: 14),
+        if (sorted.isEmpty)
+          const Text(
+            'No region data yet.',
+            style: TextStyle(color: AppColors.textTertiary),
+          )
+        else
+          ...sorted.take(6).map((r) => _RegionRow(region: r)),
+        const SizedBox(height: 12),
+        const _BandLegend(),
+      ],
+    );
+  }
+}
+
+class _Figure extends StatelessWidget {
+  final List<RegionRisk> regions;
+  final bool front;
+  const _Figure({required this.regions, required this.front});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(child: MuscleMap(front: front, highlight: _riskHighlight(regions))),
+      const SizedBox(height: 4),
+      Text(
+        front ? 'Front' : 'Back',
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: AppColors.textSecondary,
+        ),
+      ),
+    ],
+  );
+}
+
+class _RegionRow extends StatelessWidget {
+  final RegionRisk region;
+  const _RegionRow({required this.region});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = bandColor(region.band);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _cap(region.region),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Icon(trendIcon(region.trend), size: 13, color: color),
+              const SizedBox(width: 5),
+              Text(
+                '${region.score.round()}%',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: (region.score / 100).clamp(0.0, 1.0),
+              minHeight: 5,
+              backgroundColor: color.withValues(alpha: 0.10),
+              valueColor: AlwaysStoppedAnimation(color),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _BodyPainter extends CustomPainter {
-  final Map<String, RegionRisk> byName;
-  _BodyPainter(this.byName);
-
+class _BandLegend extends StatelessWidget {
+  const _BandLegend();
   @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final h = size.height;
-    final silhouette = Paint()..color = const Color(0xFFE5E7EB);
-
-    // Head
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(cx, h * 0.06), width: 36, height: 40),
-      silhouette,
-    );
-    // Neck
-    canvas.drawRect(
-      Rect.fromCenter(center: Offset(cx, h * 0.11), width: 14, height: h * 0.03),
-      silhouette,
-    );
-    // Torso
-    final torso = Path()
-      ..moveTo(cx - 42, h * 0.13)
-      ..lineTo(cx + 42, h * 0.13)
-      ..lineTo(cx + 34, h * 0.48)
-      ..lineTo(cx - 34, h * 0.48)
-      ..close();
-    canvas.drawPath(torso, silhouette);
-    // Left arm
-    _drawLimb(canvas, silhouette, cx - 42, h * 0.14, cx - 60, h * 0.40, 10);
-    // Right arm
-    _drawLimb(canvas, silhouette, cx + 42, h * 0.14, cx + 60, h * 0.40, 10);
-    // Left leg
-    _drawLimb(canvas, silhouette, cx - 20, h * 0.48, cx - 24, h * 0.88, 14);
-    // Right leg
-    _drawLimb(canvas, silhouette, cx + 20, h * 0.48, cx + 24, h * 0.88, 14);
-
-    // Risk zones — draw colored overlays + labels on the right
-    const zones = <String, _ZoneSpec>{
-      'shoulder': _ZoneSpec(yFrac: 0.14, w: 84, h: 18, label: 'Shoulders'),
-      'elbow': _ZoneSpec(yFrac: 0.34, w: 130, h: 16, label: 'Elbows'),
-      'lower back': _ZoneSpec(yFrac: 0.38, w: 54, h: 28, label: 'Lower back'),
-      'knee': _ZoneSpec(yFrac: 0.64, w: 68, h: 20, label: 'Knees'),
-    };
-
-    final labelStyle = TextStyle(fontSize: 12, fontWeight: FontWeight.w600);
-    final subStyle = TextStyle(fontSize: 10);
-
-    for (final entry in zones.entries) {
-      final risk = byName[entry.key];
-      final zone = entry.value;
-      final color = risk != null ? bandColor(risk.band) : const Color(0xFFD1D5DB);
-      final alpha = risk != null ? 0.50 : 0.15;
-      final rect = Rect.fromCenter(
-        center: Offset(cx, h * zone.yFrac),
-        width: zone.w.toDouble(),
-        height: zone.h.toDouble(),
-      );
-
-      // Glow
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect.inflate(6), const Radius.circular(16)),
-        Paint()
-          ..color = color.withValues(alpha: alpha * 0.5)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
-      );
-      // Spot
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(12)),
-        Paint()..color = color.withValues(alpha: alpha),
-      );
-
-      // Label on the right side
-      if (risk != null) {
-        final labelX = cx + 90.0;
-        final labelY = h * zone.yFrac;
-
-        // Leader line
-        canvas.drawLine(
-          Offset(rect.right, labelY),
-          Offset(labelX - 4, labelY),
-          Paint()
-            ..color = color.withValues(alpha: 0.4)
-            ..strokeWidth = 1,
-        );
-
-        final tp = TextPainter(
-          text: TextSpan(
-            text: zone.label,
-            style: labelStyle.copyWith(color: color),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(canvas, Offset(labelX, labelY - tp.height - 1));
-
-        final bandLabel =
-            '${risk.band[0].toUpperCase()}${risk.band.substring(1)} · ${risk.score.round()}%';
-        final tp2 = TextPainter(
-          text: TextSpan(
-            text: bandLabel,
-            style: subStyle.copyWith(color: color.withValues(alpha: 0.8)),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp2.paint(canvas, Offset(labelX, labelY + 2));
-      }
-    }
-  }
-
-  void _drawLimb(
-    Canvas canvas,
-    Paint paint,
-    double x1,
-    double y1,
-    double x2,
-    double y2,
-    double w,
-  ) {
-    final path = Path();
-    final dx = (x2 - x1);
-    final dy = (y2 - y1);
-    final len = (dx * dx + dy * dy);
-    final nx = -dy / len * w * 40;
-    final ny = dx / len * w * 40;
-    path.moveTo(x1 - nx, y1 - ny);
-    path.lineTo(x1 + nx, y1 + ny);
-    path.lineTo(x2 + nx * 0.7, y2 + ny * 0.7);
-    path.lineTo(x2 - nx * 0.7, y2 - ny * 0.7);
-    path.close();
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _BodyPainter old) => true;
+  Widget build(BuildContext context) => Wrap(
+    spacing: 14,
+    runSpacing: 6,
+    children: const [
+      _LegendDot(color: AppColors.success, label: 'Low'),
+      _LegendDot(color: AppColors.info, label: 'Moderate'),
+      _LegendDot(color: AppColors.warning, label: 'Elevated'),
+      _LegendDot(color: AppColors.error, label: 'High'),
+    ],
+  );
 }
 
-class _ZoneSpec {
-  final double yFrac;
-  final int w;
-  final int h;
+class _LegendDot extends StatelessWidget {
+  final Color color;
   final String label;
-  const _ZoneSpec({
-    required this.yFrac,
-    required this.w,
-    required this.h,
-    required this.label,
-  });
+  const _LegendDot({required this.color, required this.label});
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 5),
+      Text(
+        label,
+        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+      ),
+    ],
+  );
 }

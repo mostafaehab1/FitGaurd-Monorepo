@@ -1,6 +1,7 @@
 import 'package:fit_guard_app/Core/constants/app_colors.dart';
 import 'package:fit_guard_app/features/fitguard/data/fitguard_repository.dart';
 import 'package:fit_guard_app/features/fitguard/models/fitguard_models.dart';
+import 'package:fit_guard_app/presentation/screens/workouts/exercise_how_to_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:fit_guard_app/shared/loading_states.dart';
 
@@ -75,10 +76,21 @@ class _ExerciseCatalogScreenState extends State<ExerciseCatalogScreen> {
                   return ListTile(
                     leading: Icon(
                       item.isTracked ? Icons.videocam : Icons.play_circle,
+                      color: AppColors.primary,
                     ),
                     title: Text(item.name),
-                    subtitle: Text('${item.type} - ${item.category}'),
-                    trailing: Text(item.trackedKey),
+                    subtitle: Text(
+                      item.category.isEmpty
+                          ? item.type
+                          : '${item.type} · ${item.category}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ExerciseHowToScreen(exercise: item),
+                      ),
+                    ),
                   );
                 },
               );

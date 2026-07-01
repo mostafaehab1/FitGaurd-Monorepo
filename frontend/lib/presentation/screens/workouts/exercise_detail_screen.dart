@@ -6,6 +6,7 @@ import 'package:fit_guard_app/Core/network/api_error.dart';
 import 'package:fit_guard_app/Core/utils/pref_helpers.dart';
 import 'package:fit_guard_app/features/fitguard/data/fitguard_repository.dart';
 import 'package:fit_guard_app/features/fitguard/models/fitguard_models.dart';
+import 'package:fit_guard_app/presentation/screens/workouts/exercise_how_to_screen.dart';
 import 'package:fit_guard_app/presentation/screens/workouts/on_device_form_tracking.dart';
 import 'package:fit_guard_app/shared/loading_states.dart';
 import 'package:flutter/foundation.dart';
@@ -32,6 +33,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
       OnDeviceFormTrackingController();
   DateTime? _startedAt;
   bool _busy = false;
+  int _tab = 0; // 0 = Workout, 1 = How to
 
   @override
   void dispose() {
@@ -204,8 +206,7 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
         if (widget.exercise.isTracked)
           AnimatedBuilder(
             animation: _tracker,
-            builder: (context, _) =>
-                (_tracker.isActive || _tracker.isStarting)
+            builder: (context, _) => (_tracker.isActive || _tracker.isStarting)
                 ? IconButton(
                     tooltip: 'Switch camera (front/back)',
                     icon: const Icon(Icons.cameraswitch_outlined),
@@ -215,109 +216,153 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
           ),
       ],
     ),
-    body: ListView(
-      padding: const EdgeInsets.all(20),
+    body: Column(
       children: [
-        if (widget.exercise.demoMediaId != null)
-          _DemoPreview(mediaId: widget.exercise.demoMediaId!),
-        Wrap(
-          spacing: 8,
-          children: [
-            Chip(label: Text(widget.exercise.type.toUpperCase())),
-            Chip(
-              label: Text('${widget.planItem.sets} x ${widget.planItem.reps}'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'Instructions',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          child: SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                value: 0,
+                icon: Icon(Icons.fitness_center),
+                label: Text('Workout'),
+              ),
+              ButtonSegment(
+                value: 1,
+                icon: Icon(Icons.menu_book_outlined),
+                label: Text('How to'),
+              ),
+            ],
+            selected: {_tab},
+            onSelectionChanged: (s) => setState(() => _tab = s.first),
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          widget.exercise.instructions,
-          style: const TextStyle(color: AppColors.textSecondary, height: 1.5),
-        ),
-        if (widget.exercise.isTracked) ...[
-          const SizedBox(height: 22),
-          AnimatedBuilder(
-            animation: _tracker,
-            builder: (context, _) => Column(
-              children: [
-                if (_tracker.isActive || _tracker.isStarting) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: OnDeviceCameraPreview(controller: _tracker),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  color: AppColors.cardBackground,
-                  child: Column(
+        Expanded(
+          child: IndexedStack(
+            index: _tab,
+            children: [
+              ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  if (widget.exercise.demoMediaId != null)
+                    _DemoPreview(mediaId: widget.exercise.demoMediaId!),
+                  Wrap(
+                    spacing: 8,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _metric(
-                            'CORRECT',
-                            _tracker.correctReps,
-                            AppColors.success,
-                          ),
-                          _metric(
-                            'ERRORS',
-                            _tracker.wrongReps,
-                            AppColors.error,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        _tracker.feedback,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: AppColors.secondary),
+                      Chip(label: Text(widget.exercise.type.toUpperCase())),
+                      Chip(
+                        label: Text(
+                          '${widget.planItem.sets} x ${widget.planItem.reps}',
+                        ),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _busy || _tracker.isStarting
-                        ? null
-                        : _tracker.isActive
-                        ? _finishTracked
-                        : _startTracked,
-                    icon: Icon(_tracker.isActive ? Icons.stop : Icons.videocam),
-                    label: Text(
-                      _tracker.isActive
-                          ? 'Finish Session'
-                          : 'Start Camera Coach',
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Instructions',
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(height: 8),
+                  Text(
+                    widget.exercise.instructions,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                  if (widget.exercise.isTracked) ...[
+                    const SizedBox(height: 22),
+                    AnimatedBuilder(
+                      animation: _tracker,
+                      builder: (context, _) => Column(
+                        children: [
+                          if (_tracker.isActive || _tracker.isStarting) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: OnDeviceCameraPreview(
+                                controller: _tracker,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          Container(
+                            padding: const EdgeInsets.all(18),
+                            color: AppColors.cardBackground,
+                            child: Column(
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
+                                  children: [
+                                    _metric(
+                                      'CORRECT',
+                                      _tracker.correctReps,
+                                      AppColors.success,
+                                    ),
+                                    _metric(
+                                      'ERRORS',
+                                      _tracker.wrongReps,
+                                      AppColors.error,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _tracker.feedback,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: AppColors.secondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: _busy || _tracker.isStarting
+                                  ? null
+                                  : _tracker.isActive
+                                  ? _finishTracked
+                                  : _startTracked,
+                              icon: Icon(
+                                _tracker.isActive ? Icons.stop : Icons.videocam,
+                              ),
+                              label: Text(
+                                _tracker.isActive
+                                    ? 'Finish Session'
+                                    : 'Start Camera Coach',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 22),
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _completeGuided,
+                      icon: const Icon(Icons.check_circle_outline),
+                      label: const Text('Mark Complete'),
+                    ),
+                  ],
+                  if (_busy)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: LinearProgressIndicator(),
+                    ),
+                ],
+              ),
+              ExerciseHowToView(exercise: widget.exercise),
+            ],
           ),
-        ] else ...[
-          const SizedBox(height: 22),
-          FilledButton.icon(
-            onPressed: _busy ? null : _completeGuided,
-            icon: const Icon(Icons.check_circle_outline),
-            label: const Text('Mark Complete'),
-          ),
-        ],
-        if (_busy)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: LinearProgressIndicator(),
-          ),
+        ),
       ],
     ),
   );

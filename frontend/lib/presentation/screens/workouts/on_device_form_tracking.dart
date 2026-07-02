@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
+import 'package:fit_guard_app/Core/constants/app_colors.dart';
 import 'package:fit_guard_app/Core/form_checking.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,9 +13,12 @@ import 'pose_overlay_painter.dart';
 class OnDeviceFormTrackingController extends ChangeNotifier
     with WidgetsBindingObserver {
   final FormCheckingManager _manager = FormCheckingManager();
+  final FormCoachCueEngine _cueEngine = FormCoachCueEngine();
+  final CoachCuePlayer _cuePlayer = CoachCuePlayer();
 
   CameraController? _camera;
   CameraDescription? _cameraDescription;
+  Timer? _cueClearTimer;
   List<CameraDescription> _cameras = const [];
   CameraLensDirection _lensDirection = CameraLensDirection.back;
   bool _switching = false;
@@ -28,6 +32,8 @@ class OnDeviceFormTrackingController extends ChangeNotifier
   int _correctReps = 0;
   int _wrongReps = 0;
   List<String> _feedback = const [];
+  CoachCue? _coachCue;
+  String _trackedKey = '';
   String _flipMessage = '';
 
   OnDeviceFormTrackingController() {
@@ -52,9 +58,20 @@ class OnDeviceFormTrackingController extends ChangeNotifier
   String get flipMessage => _flipMessage;
   int get correctReps => _correctReps;
   int get wrongReps => _wrongReps;
-  String get feedback => _feedback.isEmpty
-      ? 'Position your full body inside the camera.'
-      : _feedback.join('\n');
+  bool get voiceCoachingEnabled => _cuePlayer.voiceEnabled;
+  String get coachCue => _coachCue?.phrase ?? '';
+  bool get coachCueIsCorrection => _coachCue?.isCorrection ?? false;
+  String get feedback {
+    if (_feedback.isNotEmpty) return _feedback.join('\n');
+    if (latestPose == null) return 'Position your full body inside the camera.';
+    return _readyFeedbackFor(_trackedKey);
+  }
+
+  void toggleVoiceCoaching() {
+    _cuePlayer.voiceEnabled = !_cuePlayer.voiceEnabled;
+    if (!_cuePlayer.voiceEnabled) unawaited(_cuePlayer.stop());
+    _notify();
+  }
 
   Future<void> start({
     required String trackedKey,
@@ -73,6 +90,9 @@ class OnDeviceFormTrackingController extends ChangeNotifier
     _correctReps = 0;
     _wrongReps = 0;
     _feedback = const [];
+    _trackedKey = key;
+    _setCoachCue(null);
+    _cueEngine.reset();
     _notify();
 
     try {
@@ -260,12 +280,7 @@ class OnDeviceFormTrackingController extends ChangeNotifier
     final frameWidth = (swapped ? image.height : image.width).toDouble();
     final frameHeight = (swapped ? image.width : image.height).toDouble();
     _manager
-        .processFrame(
-          image,
-          frameWidth,
-          frameHeight,
-          rotationDegrees: rotation,
-        )
+        .processFrame(image, frameWidth, frameHeight, rotationDegrees: rotation)
         .then((_) {
           if (_disposed || !_active) return;
           final metadata = _manager.getSessionMetadata();
@@ -273,6 +288,7 @@ class OnDeviceFormTrackingController extends ChangeNotifier
           _correctReps = metadata.correctReps;
           _wrongReps = metadata.wrongReps;
           _feedback = List.unmodifiable(_manager.getLiveFeedback());
+          _handleCoachCue();
           _notify();
         })
         .catchError((Object error, StackTrace stackTrace) {
@@ -289,6 +305,9 @@ class OnDeviceFormTrackingController extends ChangeNotifier
     final result = _manager.finish();
     _correctReps = result.correctReps;
     _wrongReps = result.wrongReps;
+    _trackedKey = '';
+    _setCoachCue(null);
+    unawaited(_cuePlayer.stop());
     _notify();
     return result;
   }
@@ -300,6 +319,9 @@ class OnDeviceFormTrackingController extends ChangeNotifier
     await _stopImageStream();
     await _waitForCurrentFrame();
     _manager.cancel();
+    _trackedKey = '';
+    _setCoachCue(null);
+    unawaited(_cuePlayer.stop());
     await _camera?.dispose();
     _camera = null;
     _cameraDescription = null;
@@ -369,6 +391,54 @@ class OnDeviceFormTrackingController extends ChangeNotifier
     }
   }
 
+  void _handleCoachCue() {
+    final cue = _cueEngine.nextCue(
+      liveFeedback: _feedback,
+      correctReps: _correctReps,
+      wrongReps: _wrongReps,
+    );
+    if (cue == null) return;
+    _setCoachCue(cue);
+    unawaited(_cuePlayer.play(cue));
+  }
+
+  void _setCoachCue(CoachCue? cue) {
+    _cueClearTimer?.cancel();
+    _coachCue = cue;
+    if (cue == null) return;
+    _cueClearTimer = Timer(const Duration(seconds: 3), () {
+      _coachCue = null;
+      _notify();
+    });
+  }
+
+  String _readyFeedbackFor(String trackedKey) {
+    switch (trackedKey) {
+      case 'bodyweight_squat':
+      case 'leg_press_machine':
+        return 'Body detected. Keep hips, knees, and ankles visible, then complete a controlled rep.';
+      case 'bicep_curl':
+      case 'hammer_curl':
+        return 'Body detected. Keep your chest tall and curl with control.';
+      case 'deadlift':
+      case 'kettlebell_swing':
+        return 'Body detected. Keep your chest up and hinge with control.';
+      case 'lunge':
+        return 'Body detected. Stay upright and complete a controlled lunge.';
+      case 'pushup':
+      case 'chest_press_machine':
+        return 'Body detected. Keep your body aligned and press with control.';
+      case 'lat_pulldown':
+      case 'seated_row':
+        return 'Body detected. Keep your torso stable and pull with control.';
+      case 'plank':
+      case 'wall_sit':
+        return 'Body detected. Hold steady in position.';
+      default:
+        return 'Body detected. Start the movement with control.';
+    }
+  }
+
   int _cameraRotationDegrees() {
     final description = _cameraDescription;
     final controller = _camera;
@@ -400,6 +470,7 @@ class OnDeviceFormTrackingController extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    _cueClearTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(close());
     super.dispose();
@@ -438,9 +509,65 @@ class OnDeviceCameraPreview extends StatelessWidget {
                 color: Theme.of(context).colorScheme.primary,
               ),
             ),
+            if (controller.coachCue.isNotEmpty)
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 12,
+                child: _CoachCueOverlay(
+                  text: controller.coachCue,
+                  isCorrection: controller.coachCueIsCorrection,
+                ),
+              ),
           ],
         ),
       );
     },
   );
+}
+
+class _CoachCueOverlay extends StatelessWidget {
+  final String text;
+  final bool isCorrection;
+
+  const _CoachCueOverlay({required this.text, required this.isCorrection});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isCorrection ? AppColors.warning : AppColors.success;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.70),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.75)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isCorrection ? Icons.record_voice_over : Icons.check_circle,
+              color: color,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

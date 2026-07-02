@@ -48,12 +48,77 @@ class Pose {
 
   Pose({required this.landmarks});
 
+  static const List<int> fullBodyLandmarkIndices = [
+    LEFT_SHOULDER,
+    RIGHT_SHOULDER,
+    LEFT_ELBOW,
+    RIGHT_ELBOW,
+    LEFT_WRIST,
+    RIGHT_WRIST,
+    LEFT_HIP,
+    RIGHT_HIP,
+    LEFT_KNEE,
+    RIGHT_KNEE,
+    LEFT_ANKLE,
+    RIGHT_ANKLE,
+    LEFT_FOOT_INDEX,
+    RIGHT_FOOT_INDEX,
+  ];
+
   /// Get landmark at index (0-32)
   PoseLandmark? operator [](int index) {
     if (index >= 0 && index < landmarks.length) {
       return landmarks[index];
     }
     return null;
+  }
+
+  bool hasFullBodyVisible({
+    double minVisibility = 0.55,
+    double edgeTolerance = 0.03,
+  }) {
+    for (final index in fullBodyLandmarkIndices) {
+      final landmark = this[index];
+      if (landmark == null || landmark.visibility < minVisibility) {
+        return false;
+      }
+      if (landmark.x < -edgeTolerance ||
+          landmark.x > 1 + edgeTolerance ||
+          landmark.y < -edgeTolerance ||
+          landmark.y > 1 + edgeTolerance) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool isStandingUpright({double minVisibility = 0.55}) {
+    if (!hasFullBodyVisible(minVisibility: minVisibility)) return false;
+
+    final shoulderY = _averageY(LEFT_SHOULDER, RIGHT_SHOULDER);
+    final hipY = _averageY(LEFT_HIP, RIGHT_HIP);
+    final kneeY = _averageY(LEFT_KNEE, RIGHT_KNEE);
+    final ankleY = _averageY(LEFT_ANKLE, RIGHT_ANKLE);
+    final footY = _averageY(LEFT_FOOT_INDEX, RIGHT_FOOT_INDEX);
+    if (shoulderY == null ||
+        hipY == null ||
+        kneeY == null ||
+        ankleY == null ||
+        footY == null) {
+      return false;
+    }
+
+    final verticalSpan = footY - shoulderY;
+    final upperBodyStacked = shoulderY + 0.08 < hipY;
+    final legsStacked = hipY + 0.06 < kneeY && kneeY + 0.04 < ankleY;
+    return verticalSpan >= 0.45 && upperBodyStacked && legsStacked;
+  }
+
+  double? _averageY(int first, int second) {
+    final a = this[first];
+    final b = this[second];
+    if (a == null || b == null) return null;
+    return (a.y + b.y) / 2;
   }
 
   /// Create from google_mlkit_pose_detection Pose

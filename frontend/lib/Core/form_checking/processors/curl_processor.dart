@@ -3,11 +3,12 @@ import '../engines/form_engine.dart';
 import '../utils/form_math.dart';
 
 /// Curl form checker (Bicep & Hammer Curl)
-/// Detects: elbow_drift
+/// Detects: elbow_drift, visible torso/back lean
 class CurlProcessor extends FormEngine {
   // Angles and measurements
   Map<String, double> angles = {};
   Map<String, double> elbowDrift = {};
+  Map<String, double> backLean = {};
   List<String> activeLimbs = [];
 
   // Tracking state
@@ -20,18 +21,20 @@ class CurlProcessor extends FormEngine {
   // Mistake tracking
   Map<String, int> mistakeCounts = {};
   final Map<String, int> _driftViolationFrames = {'left': 0, 'right': 0};
+  final Map<String, int> _backLeanViolationFrames = {'left': 0, 'right': 0};
   final Set<String> _repMistakes = {};
   static const int _minimumViolationFrames = 3;
   final int intentBuffer = 10;
 
   CurlProcessor({required super.thresholds}) {
-    displayText = {0: false, 1: false};
+    displayText = {0: false, 1: false, 2: false};
   }
 
   @override
   void calculateAngles(Pose pose, double frameWidth, double frameHeight) {
     activeLimbs = _getActiveLimbs(pose);
     final nextDrift = <String, double>{};
+    final nextBackLean = <String, double>{};
 
     for (final side in activeLimbs) {
       final features = FormMath.getLandmarkFeatures(
@@ -63,20 +66,36 @@ class CurlProcessor extends FormEngine {
       nextDrift[side] = previousDrift == null
           ? rawDrift
           : (0.45 * rawDrift) + (0.55 * previousDrift);
+
+      final rawBackLean =
+          180 - FormMath.getVerticalAngle(features.hip, features.shoulder);
+      final previousBackLean = backLean[side];
+      nextBackLean[side] = previousBackLean == null
+          ? rawBackLean
+          : (0.45 * rawBackLean) + (0.55 * previousBackLean);
     }
     elbowDrift = nextDrift;
+    backLean = nextBackLean;
   }
 
   @override
   void checkForm() {
     final maxDrift = thresholds.getDouble('error_elbow_drift');
+    final maxBackLean = thresholds.getDouble(
+      'error_back_lean',
+      defaultValue: 12.0,
+    );
     var hasCurrentDrift = false;
+    var hasCurrentBackLean = false;
+    var maxBackLeanDegrees = 0.0;
 
     for (final side in activeLimbs) {
       final drift = elbowDrift[side];
       if (drift != null && drift > maxDrift) {
         hasCurrentDrift = true;
         _driftViolationFrames[side] = (_driftViolationFrames[side] ?? 0) + 1;
+        incorrectPosture = true;
+        _repMistakes.add('elbow_drift');
         if (_driftViolationFrames[side]! >= _minimumViolationFrames) {
           incorrectPosture = true;
           _repMistakes.add('elbow_drift');
@@ -84,8 +103,26 @@ class CurlProcessor extends FormEngine {
       } else {
         _driftViolationFrames[side] = 0;
       }
+
+      final lean = backLean[side];
+      if (lean != null && lean > maxBackLean) {
+        hasCurrentBackLean = true;
+        if (lean > maxBackLeanDegrees) maxBackLeanDegrees = lean;
+        _backLeanViolationFrames[side] =
+            (_backLeanViolationFrames[side] ?? 0) + 1;
+        incorrectPosture = true;
+        // Do not add a backend mistake key for curl back lean. The live backend
+        // currently supports only elbow_drift for curls, but wrongReps still
+        // lowers accuracy and the live cue tells the user what to fix.
+      } else {
+        _backLeanViolationFrames[side] = 0;
+      }
     }
     displayText[0] = hasCurrentDrift;
+    displayDetails[2] = hasCurrentBackLean
+        ? 'BACK LEAN ${maxBackLeanDegrees.round()} DEGREES'
+        : '';
+    displayText[2] = hasCurrentBackLean;
   }
 
   @override
@@ -173,6 +210,9 @@ class CurlProcessor extends FormEngine {
       for (final side in _driftViolationFrames.keys) {
         _driftViolationFrames[side] = 0;
       }
+      for (final side in _backLeanViolationFrames.keys) {
+        _backLeanViolationFrames[side] = 0;
+      }
     }
   }
 
@@ -184,29 +224,35 @@ class CurlProcessor extends FormEngine {
     final leftShoulder = pose[Pose.LEFT_SHOULDER];
     final leftElbow = pose[Pose.LEFT_ELBOW];
     final leftWrist = pose[Pose.LEFT_WRIST];
+    final leftHip = pose[Pose.LEFT_HIP];
     final rightShoulder = pose[Pose.RIGHT_SHOULDER];
     final rightElbow = pose[Pose.RIGHT_ELBOW];
     final rightWrist = pose[Pose.RIGHT_WRIST];
+    final rightHip = pose[Pose.RIGHT_HIP];
 
     if (leftShoulder == null ||
         leftElbow == null ||
         leftWrist == null ||
+        leftHip == null ||
         rightShoulder == null ||
         rightElbow == null ||
-        rightWrist == null) {
+        rightWrist == null ||
+        rightHip == null) {
       return [];
     }
 
     final leftVisibility =
         (leftShoulder.visibility +
             leftElbow.visibility +
-            leftWrist.visibility) /
-        3;
+            leftWrist.visibility +
+            leftHip.visibility) /
+        4;
     final rightVisibility =
         (rightShoulder.visibility +
             rightElbow.visibility +
-            rightWrist.visibility) /
-        3;
+            rightWrist.visibility +
+            rightHip.visibility) /
+        4;
     final active = <String>[];
     if (leftVisibility > visThresh) active.add('left');
     if (rightVisibility > visThresh) active.add('right');
@@ -234,6 +280,8 @@ class CurlProcessor extends FormEngine {
         return "KEEP ELBOWS PINNED";
       case 1:
         return "GOOD REP";
+      case 2:
+        return "RAISE YOUR CHEST";
       default:
         return "";
     }

@@ -21,6 +21,7 @@ class FormCheckingManager {
   FormEngine? _currentEngine;
   String? _currentTrackedKey;
   bool _isInitialized = false;
+  bool _bodyFramingLocked = false;
   Pose? _lastPose;
 
   FormCheckingManager();
@@ -62,6 +63,7 @@ class FormCheckingManager {
     }
 
     _lastPose = null;
+    _bodyFramingLocked = false;
 
     // Create thresholds object
     final thresholdConfig = ExerciseThresholds(
@@ -102,21 +104,30 @@ class FormCheckingManager {
 
     // Keep the latest pose (including null) so the overlay reflects the
     // current detection state — "found you" vs. "searching".
-    _lastPose = pose;
-
-    if (pose == null) {
-      // No pose detected in this frame
+    if (!_isPoseReadyForCurrentExercise(pose)) {
+      // Do not expose partial detections to the UI. This keeps the overlay
+      // blank and prevents rep counting until the required body landmarks are
+      // clearly inside the camera.
+      _lastPose = null;
+      _currentEngine!.clearFrameFeedback();
       return;
     }
 
+    _lastPose = pose;
+
     // Add frame to the form engine
-    _currentEngine!.addFrame(pose, frameWidth, frameHeight);
+    _currentEngine!.addFrame(pose!, frameWidth, frameHeight);
   }
 
   /// Feed an already-detected pose into the current engine. Used by the
   /// file/video pipeline (the live camera path uses [processFrame]).
   void addPose(Pose pose, double frameWidth, double frameHeight) {
     if (!_isInitialized || _currentEngine == null) return;
+    if (!_isPoseReadyForCurrentExercise(pose)) {
+      _lastPose = null;
+      _currentEngine!.clearFrameFeedback();
+      return;
+    }
     _lastPose = pose;
     _currentEngine!.addFrame(pose, frameWidth, frameHeight);
   }
@@ -151,6 +162,7 @@ class FormCheckingManager {
     final result = _currentEngine!.finish();
     _currentEngine = null;
     _currentTrackedKey = null;
+    _bodyFramingLocked = false;
 
     return result;
   }
@@ -159,6 +171,7 @@ class FormCheckingManager {
   void cancel() {
     _currentEngine = null;
     _currentTrackedKey = null;
+    _bodyFramingLocked = false;
     _lastPose = null;
   }
 
@@ -187,6 +200,35 @@ class FormCheckingManager {
   }
 
   // ========== Private Methods ==========
+
+  bool _isPoseReadyForCurrentExercise(Pose? pose) {
+    if (pose == null || !pose.hasFullBodyVisible()) {
+      _bodyFramingLocked = false;
+      return false;
+    }
+    if (!_bodyFramingLocked) {
+      if (_requiresStandingGate(_currentTrackedKey) &&
+          !pose.isStandingUpright()) {
+        return false;
+      }
+      _bodyFramingLocked = true;
+    }
+    return true;
+  }
+
+  bool _requiresStandingGate(String? trackedKey) {
+    switch (trackedKey) {
+      case 'bicep_curl':
+      case 'hammer_curl':
+      case 'bodyweight_squat':
+      case 'deadlift':
+      case 'kettlebell_swing':
+      case 'lunge':
+        return true;
+      default:
+        return false;
+    }
+  }
 
   /// Get default thresholds for an exercise
   /// These should match exercise_config.py

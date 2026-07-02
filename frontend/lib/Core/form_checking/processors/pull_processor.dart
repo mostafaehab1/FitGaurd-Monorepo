@@ -65,13 +65,20 @@ class PullProcessor extends FormEngine {
   void checkForm() {
     final maxLean = thresholds.getDouble('max_lean');
     var hasLean = false;
+    var maxLeanDegrees = 0.0;
     for (final side in activeLimbs) {
       final lean = torsoLean[side];
-      if (lean != null && lean > maxLean) {
+      final leanDegrees = lean == null ? 0.0 : (180 - lean).abs();
+      if (leanDegrees > maxLeanDegrees) {
+        maxLeanDegrees = leanDegrees;
+      }
+      if (leanDegrees > maxLean) {
         hasLean = true;
-        break;
       }
     }
+    displayDetails[0] = hasLean
+        ? 'TORSO LEAN ${maxLeanDegrees.round()} DEGREES'
+        : '';
     _updateViolation('excessive_lean', hasLean, displayKey: 0);
   }
 
@@ -104,6 +111,9 @@ class PullProcessor extends FormEngine {
 
   @override
   void addFrame(Pose pose, double frameWidth, double frameHeight) {
+    displayText[0] = false;
+    displayText[1] = false;
+    displayDetails.clear();
     calculateAngles(pose, frameWidth, frameHeight);
 
     if (activeLimbs.isEmpty) {

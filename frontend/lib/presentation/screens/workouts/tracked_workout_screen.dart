@@ -203,6 +203,20 @@ class _TrackedWorkoutScreenState extends State<TrackedWorkoutScreen> {
       appBar: AppBar(
         title: Text(widget.day.focus),
         actions: [
+          AnimatedBuilder(
+            animation: _tracker,
+            builder: (context, _) => IconButton(
+              tooltip: _tracker.voiceCoachingEnabled
+                  ? 'Mute coach voice'
+                  : 'Turn on coach voice',
+              icon: Icon(
+                _tracker.voiceCoachingEnabled
+                    ? Icons.volume_up_outlined
+                    : Icons.volume_off_outlined,
+              ),
+              onPressed: _tracker.toggleVoiceCoaching,
+            ),
+          ),
           IconButton(
             tooltip: 'Switch camera (front/back)',
             icon: const Icon(Icons.cameraswitch_outlined),
@@ -244,7 +258,9 @@ class _TrackedWorkoutScreenState extends State<TrackedWorkoutScreen> {
                           child: Center(
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(8),
-                              child: OnDeviceCameraPreview(controller: _tracker),
+                              child: OnDeviceCameraPreview(
+                                controller: _tracker,
+                              ),
                             ),
                           ),
                         )

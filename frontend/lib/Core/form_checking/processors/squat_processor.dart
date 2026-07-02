@@ -122,8 +122,11 @@ class SquatProcessor extends FormEngine {
 
   @override
   void addFrame(Pose pose, double frameWidth, double frameHeight) {
+    displayText[0] = false;
     displayText[1] = false;
+    displayText[2] = false;
     displayText[4] = false;
+    displayDetails.clear();
     calculateAngles(pose, frameWidth, frameHeight);
 
     if (activeLimbs.isEmpty) {

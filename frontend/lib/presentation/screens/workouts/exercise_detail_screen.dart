@@ -206,6 +206,21 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
         if (widget.exercise.isTracked)
           AnimatedBuilder(
             animation: _tracker,
+            builder: (context, _) => IconButton(
+              tooltip: _tracker.voiceCoachingEnabled
+                  ? 'Mute coach voice'
+                  : 'Turn on coach voice',
+              icon: Icon(
+                _tracker.voiceCoachingEnabled
+                    ? Icons.volume_up_outlined
+                    : Icons.volume_off_outlined,
+              ),
+              onPressed: _tracker.toggleVoiceCoaching,
+            ),
+          ),
+        if (widget.exercise.isTracked)
+          AnimatedBuilder(
+            animation: _tracker,
             builder: (context, _) => (_tracker.isActive || _tracker.isStarting)
                 ? IconButton(
                     tooltip: 'Switch camera (front/back)',

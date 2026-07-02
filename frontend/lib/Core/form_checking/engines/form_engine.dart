@@ -18,6 +18,7 @@ abstract class FormEngine {
 
   // Feedback display
   Map<int, bool> displayText = {};
+  Map<int, String> displayDetails = {};
 
   // Configuration
   late ExerciseThresholds thresholds;
@@ -59,10 +60,19 @@ abstract class FormEngine {
     final feedback = <String>[];
     displayText.forEach((key, value) {
       if (value) {
-        feedback.add(getFeedbackText(key));
+        feedback.add(displayDetails[key] ?? getFeedbackText(key));
       }
     });
     return feedback;
+  }
+
+  /// Clear only transient on-screen feedback for the current frame. Rep counts,
+  /// mistakes and state-machine progress are intentionally preserved.
+  void clearFrameFeedback() {
+    for (final key in displayText.keys.toList()) {
+      displayText[key] = false;
+    }
+    displayDetails.clear();
   }
 
   /// Get feedback text for display key (override in subclasses)
